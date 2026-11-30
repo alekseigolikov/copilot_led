@@ -1,0 +1,17 @@
+{
+  "name": "copilot-status-led",
+  "owner": { "name": "alekseigolikov" },
+  "metadata": {
+    "description": "Copilot Status LED: shows GitHub Copilot status on a WLED LED ring",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "copilot-status-led",
+      "source": "Copilot",
+      "description": "Sends Copilot hook events (working, needs you, done, error) to the Copilot Status LED tray app on 127.0.0.1:8787.",
+      "version": "0.1.0",
+      "keywords": ["hooks", "status", "led", "wled"]
+    }
+  ]
+}

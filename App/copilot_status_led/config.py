@@ -1,0 +1,109 @@
+"""Settings: JSON file in the per-user config directory, merged over defaults."""
+from __future__ import annotations
+
+import copy
+import json
+import logging
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import APP_NAME, DEFAULT_PORT
+
+log = logging.getLogger(__name__)
+
+DEFAULTS: dict[str, Any] = {
+    "port": DEFAULT_PORT,
+    # auto: USB serial if a WLED board is plugged in, otherwise Wi-Fi (hosts below).
+    "transport": "auto",
+    # e.g. "COM5" or "/dev/cu.usbserial-1410"; empty = autodetect.
+    "serial_port": "",
+    # Wi-Fi addresses tried in order. 4.3.2.1 is WLED's own access point.
+    "hosts": ["copilot-led.local", "4.3.2.1"],
+    "brightness": 120,
+    # "off" turns the ring off when nothing is going on, "dim" keeps a faint glow.
+    "idle": "off",
+    # How long a state is kept without new events before falling back to idle.
+    "ttl_minutes": {"done": 20, "error": 30, "working": 60, "attention": 720, "session": 720},
+    # Per-state overrides, e.g. {"done": {"color": "#00FFFF"}}. See looks.py.
+    "looks": {},
+}
+
+TRANSPORTS = ("auto", "http", "serial")
+
+
+def config_dir() -> Path:
+    override = os.environ.get("COPILOT_STATUS_LED_HOME")
+    if override:
+        return Path(override)
+    home = Path.home()
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support" / APP_NAME
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming") / APP_NAME
+    return Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / APP_NAME
+
+
+def config_path() -> Path:
+    return config_dir() / "config.json"
+
+
+def deep_merge(base: dict, override: dict) -> dict:
+    result = copy.deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = deep_merge(result[key], value)
+        else:
+            result[key] = copy.deepcopy(value)
+    return result
+
+
+def _valid_type(value: Any, default: Any) -> bool:
+    if isinstance(default, int):
+        return isinstance(value, int) and not isinstance(value, bool)
+    return isinstance(value, type(default))
+
+
+def _sanitize(cfg: dict) -> dict:
+    """Replace invalid values with defaults so a typo in the file can't crash the app."""
+    for key, default in DEFAULTS.items():
+        if not _valid_type(cfg.get(key), default):
+            log.warning("Setting %r has invalid value %r; using the default", key, cfg.get(key))
+            cfg[key] = copy.deepcopy(default)
+    if not 0 < cfg["port"] < 65536:
+        cfg["port"] = DEFAULT_PORT
+    if cfg["transport"] not in TRANSPORTS:
+        log.warning("Unknown transport %r; using auto", cfg["transport"])
+        cfg["transport"] = "auto"
+    if cfg["idle"] not in ("off", "dim"):
+        cfg["idle"] = "off"
+    cfg["hosts"] = [h.strip() for h in cfg["hosts"] if isinstance(h, str) and h.strip()]
+    for key, minutes in list(cfg["ttl_minutes"].items()):
+        if isinstance(minutes, bool) or not isinstance(minutes, (int, float)) or minutes <= 0:
+            cfg["ttl_minutes"][key] = DEFAULTS["ttl_minutes"].get(key, 60)
+    return cfg
+
+
+def load(path: Path | None = None) -> dict:
+    path = path or config_path()
+    data: dict = {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("top level must be an object")
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as e:
+        log.warning("Ignoring settings file %s: %s", path, e)
+        data = {}
+    return _sanitize(deep_merge(DEFAULTS, data))
+
+
+def ensure_file(path: Path | None = None) -> Path:
+    """Create the settings file with defaults (for "Open settings") if it doesn't exist."""
+    path = path or config_path()
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(DEFAULTS, indent=2) + "\n", encoding="utf-8")
+    return path

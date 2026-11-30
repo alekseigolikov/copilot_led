@@ -1,0 +1,157 @@
+import pytest
+
+from copilot_status_led.status import ERROR_GRACE_SECONDS, Tracker, event_time
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1_700_000_000.0
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def tracker(clock):
+    return Tracker(clock=clock)
+
+
+def send(tracker, clock, event, sid="s1", at=0.0, **fields):
+    """Hook payload as Copilot CLI sends it; `at` is the event time relative to the clock."""
+    payload = {"sessionId": sid, "timestamp": int((clock.now + at) * 1000), "cwd": "/work/proj", **fields}
+    return tracker.handle(event, payload)
+
+
+def states(tracker):
+    return {s["id"]: s["state"] for s in tracker.snapshot()["sessions"]}
+
+
+def test_turn_lifecycle(tracker, clock):
+    send(tracker, clock, "sessionStart", source="new")
+    assert states(tracker) == {"s1": "idle"}
+    send(tracker, clock, "userPromptSubmitted", at=1)
+    assert tracker.overall() == "working"
+    send(tracker, clock, "preToolUse", at=2, toolName="ask_user")
+    assert tracker.overall() == "attention"
+    send(tracker, clock, "postToolUse", at=3, toolName="ask_user")
+    assert tracker.overall() == "working"
+    send(tracker, clock, "notification", at=4, notification_type="permission_prompt", title="Permission needed")
+    assert tracker.overall() == "attention"
+    send(tracker, clock, "notification", at=5, notification_type="shell_completed")
+    assert tracker.overall() == "attention"
+    send(tracker, clock, "agentStop", at=6)
+    assert tracker.overall() == "done"
+    assert tracker.snapshot()["sessions"][0]["cwd"] == "/work/proj"
+
+
+def test_most_urgent_session_wins(tracker, clock):
+    send(tracker, clock, "userPromptSubmitted", sid="a")
+    send(tracker, clock, "notification", sid="b", notification_type="elicitation_dialog")
+    assert tracker.overall() == "attention"
+    send(tracker, clock, "agentStop", sid="b", at=1)
+    assert tracker.overall() == "working"
+
+
+def test_late_events_do_not_override_newer_state(tracker, clock):
+    send(tracker, clock, "agentStop", at=10)
+    send(tracker, clock, "postToolUse", at=5, toolName="bash")
+    assert tracker.overall() == "done"
+
+
+def test_errors(tracker, clock):
+    send(tracker, clock, "userPromptSubmitted")
+    send(tracker, clock, "errorOccurred", at=1, recoverable=False, error={"message": "model failed"})
+    assert tracker.overall() == "error"
+    assert tracker.snapshot()["sessions"][0]["detail"] == "model failed"
+
+
+def test_recoverable_error_turns_red_only_if_nothing_follows(tracker, clock):
+    # Copilot CLI reports both an auto-retried 503 and a turn-ending 400 as recoverable.
+    send(tracker, clock, "userPromptSubmitted", sid="retried")
+    send(tracker, clock, "userPromptSubmitted", sid="failed")
+    send(tracker, clock, "errorOccurred", sid="retried", at=1, recoverable=True, error={"message": "overloaded"})
+    send(tracker, clock, "errorOccurred", sid="failed", at=1, recoverable=True, error={"message": "bad request"})
+    assert states(tracker) == {"retried": "working", "failed": "working"}
+    clock.now += 2
+    send(tracker, clock, "agentStop", sid="retried")
+    clock.now += ERROR_GRACE_SECONDS
+    tracker.expire()
+    assert states(tracker) == {"retried": "done", "failed": "error"}
+    assert tracker.snapshot()["sessions"][0]["detail"] == "bad request"
+
+
+def test_repeated_recoverable_errors_do_not_extend_grace(tracker, clock):
+    send(tracker, clock, "userPromptSubmitted")
+    send(tracker, clock, "errorOccurred", at=1, recoverable=True, error={"message": "retry 1"})
+    clock.now += ERROR_GRACE_SECONDS - 1
+    send(tracker, clock, "errorOccurred", at=1, recoverable=True, error={"message": "retry 2"})
+    tracker.expire()
+    assert tracker.overall() == "working"
+    clock.now += 1
+    tracker.expire()
+    assert tracker.overall() == "error"
+
+
+def test_session_end_reasons(tracker, clock):
+    for sid in ("done", "quit", "failed"):
+        send(tracker, clock, "userPromptSubmitted", sid=sid)
+    send(tracker, clock, "sessionEnd", sid="done", at=1, reason="complete")
+    send(tracker, clock, "sessionEnd", sid="quit", at=1, reason="user_exit")
+    send(tracker, clock, "sessionEnd", sid="failed", at=1, reason="error")
+    assert states(tracker) == {"done": "done", "failed": "error"}
+    # Hooks still in flight when the session ended are ignored...
+    send(tracker, clock, "postToolUse", sid="quit", at=0.5)
+    send(tracker, clock, "postToolUse", sid="done", at=1)
+    assert states(tracker) == {"done": "done", "failed": "error"}
+    # ...but a resumed session comes back.
+    send(tracker, clock, "sessionStart", sid="quit", at=2, source="resume")
+    send(tracker, clock, "userPromptSubmitted", sid="quit", at=3)
+    assert states(tracker)["quit"] == "working"
+
+
+def test_states_expire(tracker, clock):
+    send(tracker, clock, "agentStop", sid="a")
+    send(tracker, clock, "userPromptSubmitted", sid="b")
+    send(tracker, clock, "sessionEnd", sid="b", reason="complete")
+    assert states(tracker) == {"a": "done", "b": "done"}
+    clock.now += 21 * 60
+    assert tracker.expire()
+    assert states(tracker) == {"a": "idle"}
+    clock.now += 12 * 60 * 60
+    tracker.expire()
+    assert states(tracker) == {}
+
+
+def test_vscode_and_claude_style_payloads(tracker):
+    tracker.handle("", {"hook_event_name": "UserPromptSubmit", "session_id": "x",
+                        "timestamp": "2024-05-01T10:00:00.000Z"})
+    assert states(tracker) == {"x": "working"}
+    tracker.handle("Stop", {"session_id": "x", "timestamp": "2024-05-01T10:00:05Z"})
+    assert states(tracker) == {"x": "done"}
+
+
+def test_manual_state_and_clear(tracker, clock):
+    send(tracker, clock, "userPromptSubmitted")
+    tracker.set_state("error")
+    assert states(tracker) == {"s1": "working", "manual": "error"}
+    tracker.set_state("clear")
+    assert tracker.overall() == "idle"
+    with pytest.raises(ValueError):
+        tracker.set_state("purple")
+
+
+@pytest.mark.parametrize("value, expected", [
+    (1_700_000_000_123, 1_700_000_000.123),
+    (1_700_000_000, 1_700_000_000.0),
+    ("2023-11-14T22:13:20Z", 1_700_000_000.0),
+    ("not a date", 42.0),
+    (None, 42.0),
+    (True, 42.0),
+])
+def test_event_time(value, expected):
+    assert event_time(value, 42.0) == pytest.approx(expected)

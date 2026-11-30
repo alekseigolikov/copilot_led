@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "curl -s -m 2 --noproxy '*' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/hook/sessionStart >/dev/null 2>&1; exit 0",
+        "powershell": "try { $i=[Console]::OpenStandardInput(); $m=New-Object IO.MemoryStream; $i.CopyTo($m); $b=$m.ToArray(); $r=[Net.WebRequest]::Create('http://127.0.0.1:8787/hook/sessionStart'); $r.Method='POST'; $r.ContentType='application/json'; $r.ContentLength=$b.Length; $r.Timeout=1500; $r.Proxy=$null; $s=$r.GetRequestStream(); $s.Write($b,0,$b.Length); $s.Close(); $r.GetResponse().Close() } catch {}; exit 0",
+        "timeoutSec": 5
+      }
+    ],
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "bash": "curl -s -m 2 --noproxy '*' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/hook/userPromptSubmitted >/dev/null 2>&1; exit 0",
+        "powershell": "try { $i=[Console]::OpenStandardInput(); $m=New-Object IO.MemoryStream; $i.CopyTo($m); $b=$m.ToArray(); $r=[Net.WebRequest]::Create('http://127.0.0.1:8787/hook/userPromptSubmitted'); $r.Method='POST'; $r.ContentType='application/json'; $r.ContentLength=$b.Length; $r.Timeout=1500; $r.Proxy=$null; $s=$r.GetRequestStream(); $s.Write($b,0,$b.Length); $s.Close(); $r.GetResponse().Close() } catch {}; exit 0",
+        "timeoutSec": 5
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "matcher": "ask_user",
+        "bash": "curl -s -m 2 --noproxy '*' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/hook/preToolUse >/dev/null 2>&1; exit 0",
+        "powershell": "try { $i=[Console]::OpenStandardInput(); $m=New-Object IO.MemoryStream; $i.CopyTo($m); $b=$m.ToArray(); $r=[Net.WebRequest]::Create('http://127.0.0.1:8787/hook/preToolUse'); $r.Method='POST'; $r.ContentType='application/json'; $r.ContentLength=$b.Length; $r.Timeout=1500; $r.Proxy=$null; $s=$r.GetRequestStream(); $s.Write($b,0,$b.Length); $s.Close(); $r.GetResponse().Close() } catch {}; exit 0",
+        "timeoutSec": 5
+      }
+    ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "bash": "curl -s -m 2 --noproxy '*' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/hook/postToolUse >/dev/null 2>&1; exit 0",
+        "powershell": "try { $i=[Console]::OpenStandardInput(); $m=New-Object IO.MemoryStream; $i.CopyTo($m); $b=$m.ToArray(); $r=[Net.WebRequest]::Create('http://127.0.0.1:8787/hook/postToolUse'); $r.Method='POST'; $r.ContentType='application/json'; $r.ContentLength=$b.Length; $r.Timeout=1500; $r.Proxy=$null; $s=$r.GetRequestStream(); $s.Write($b,0,$b.Length); $s.Close(); $r.GetResponse().Close() } catch {}; exit 0",
+        "timeoutSec": 5
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "type": "command",
+        "bash": "curl -s -m 2 --noproxy '*' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/hook/postToolUseFailure >/dev/null 2>&1; exit 0",
+        "powershell": "try { $i=[Console]::OpenStandardInput(); $m=New-Object IO.MemoryStream; $i.CopyTo($m); $b=$m.ToArray(); $r=[Net.WebRequest]::Create('http://127.0.0.1:8787/hook/postToolUseFailure'); $r.Method='POST'; $r.ContentType='application/json'; $r.ContentLength=$b.Length; $r.Timeout=1500; $r.Proxy=$null; $s=$r.GetRequestStream(); $s.Write($b,0,$b.Length); $s.Close(); $r.GetResponse().Close() } catch {}; exit 0",
+        "timeoutSec": 5
+      }
+    ],
+    "notification": [
+      {
+        "type": "command",
+        "matcher": "permission_prompt|elicitation_dialog",
+        "bash": "curl -s -m 2 --noproxy '*' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/hook/notification >/dev/null 2>&1; exit 0",
+        "powershell": "try { $i=[Console]::OpenStandardInput(); $m=New-Object IO.MemoryStream; $i.CopyTo($m); $b=$m.ToArray(); $r=[Net.WebRequest]::Create('http://127.0.0.1:8787/hook/notification'); $r.Method='POST'; $r.ContentType='application/json'; $r.ContentLength=$b.Length; $r.Timeout=1500; $r.Proxy=$null; $s=$r.GetRequestStream(); $s.Write($b,0,$b.Length); $s.Close(); $r.GetResponse().Close() } catch {}; exit 0",
+        "timeoutSec": 5
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "bash": "curl -s -m 2 --noproxy '*' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/hook/agentStop >/dev/null 2>&1; exit 0",
+        "powershell": "try { $i=[Console]::OpenStandardInput(); $m=New-Object IO.MemoryStream; $i.CopyTo($m); $b=$m.ToArray(); $r=[Net.WebRequest]::Create('http://127.0.0.1:8787/hook/agentStop'); $r.Method='POST'; $r.ContentType='application/json'; $r.ContentLength=$b.Length; $r.Timeout=1500; $r.Proxy=$null; $s=$r.GetRequestStream(); $s.Write($b,0,$b.Length); $s.Close(); $r.GetResponse().Close() } catch {}; exit 0",
+        "timeoutSec": 5
+      }
+    ],
+    "errorOccurred": [
+      {
+        "type": "command",
+        "bash": "curl -s -m 2 --noproxy '*' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/hook/errorOccurred >/dev/null 2>&1; exit 0",
+        "powershell": "try { $i=[Console]::OpenStandardInput(); $m=New-Object IO.MemoryStream; $i.CopyTo($m); $b=$m.ToArray(); $r=[Net.WebRequest]::Create('http://127.0.0.1:8787/hook/errorOccurred'); $r.Method='POST'; $r.ContentType='application/json'; $r.ContentLength=$b.Length; $r.Timeout=1500; $r.Proxy=$null; $s=$r.GetRequestStream(); $s.Write($b,0,$b.Length); $s.Close(); $r.GetResponse().Close() } catch {}; exit 0",
+        "timeoutSec": 5
+      }
+    ],
+    "sessionEnd": [
+      {
+        "type": "command",
+        "bash": "curl -s -m 2 --noproxy '*' -H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:8787/hook/sessionEnd >/dev/null 2>&1; exit 0",
+        "powershell": "try { $i=[Console]::OpenStandardInput(); $m=New-Object IO.MemoryStream; $i.CopyTo($m); $b=$m.ToArray(); $r=[Net.WebRequest]::Create('http://127.0.0.1:8787/hook/sessionEnd'); $r.Method='POST'; $r.ContentType='application/json'; $r.ContentLength=$b.Length; $r.Timeout=1500; $r.Proxy=$null; $s=$r.GetRequestStream(); $s.Write($b,0,$b.Length); $s.Close(); $r.GetResponse().Close() } catch {}; exit 0",
+        "timeoutSec": 5
+      }
+    ]
+  }
+}
