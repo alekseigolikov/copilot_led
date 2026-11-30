@@ -1,0 +1,116 @@
+# Плагин Copilot для Copilot Status LED
+
+Плагин `copilot-status-led` подключает к GitHub Copilot CLI (и к приложению GitHub Copilot) хуки, которые пересылают события Copilot в [приложение Copilot Status LED](../App/README.md) на `http://127.0.0.1:8787/hook/<событие>`. Кроме хуков, плагин ничего не добавляет.
+
+| Файл | Назначение |
+|---|---|
+| `plugin.json` | манифест (Agent Plugins 1.0): имя `copilot-status-led`, версия 0.1.0 |
+| `com.github.copilot/hooks/hooks.json` | хуки |
+| `../.github/plugin/marketplace.json` | делает репозиторий маркетплейсом плагинов `copilot-status-led` |
+
+Каждый хук отправляет JSON события (stdin) в приложение:
+
+- macOS/Linux: `curl -s -m 2 --noproxy '*' ... --data-binary @- http://127.0.0.1:8787/hook/<событие>`;
+- Windows: то же на PowerShell (`[Net.WebRequest]`, тайм‑аут 1,5 с, без прокси).
+
+Вывод подавлен, код выхода всегда 0: если приложение не запущено, Copilot работает как обычно. Прокси отключён, чтобы корпоративный прокси не перехватывал запросы к localhost. Нужен `curl` (macOS/Linux) или PowerShell (Windows).
+
+## События и состояния
+
+| Событие | Когда | Состояние |
+|---|---|---|
+| `sessionStart` | начало сессии | сессия зарегистрирована, цвет не меняется |
+| `userPromptSubmitted` | вы отправили запрос | working (синий) |
+| `preToolUse` (только `ask_user`) | Copilot задаёт вам вопрос | attention (оранжевый) |
+| `postToolUse`, `postToolUseFailure` | инструмент отработал или завершился с ошибкой | working |
+| `notification` (`permission_prompt`, `elicitation_dialog`) | нужно разрешение или ответ в диалоге | attention |
+| `agentStop` | Copilot закончил ход | done (зелёный) |
+| `errorOccurred` | ошибка | error (красный); ошибка с `recoverable: true` — только если за 5 с не пришло других событий |
+| `sessionEnd` | сессия закончилась | `complete` → done; `error`/`timeout` → error; выход или прерывание → сессия удаляется |
+
+- `preToolUse` вызывается только для `ask_user` (поле `matcher`). Для этого события сбой хука (падение, ненулевой код выхода) запрещает вызов инструмента, поэтому хук не запускается для остальных инструментов и всегда завершается с кодом 0.
+- Остальные уведомления (`shell_completed`, `agent_completed`, `agent_idle` …) отсекает `matcher`.
+- Copilot помечает как `recoverable` и временные ошибки (например, 503, которые он сам повторяет), и фатальные ошибки модели, после которых в интерактивном режиме больше ничего не присылает. Поэтому после фатальной ошибки красный загорается примерно через 5 с, а при успешных повторах его нет.
+- `sessionStart` иногда приходит после `userPromptSubmitted`; приложение отбрасывает такие устаревшие события по метке времени, на цвет это не влияет.
+- Состояния нескольких сессий объединяются — см. [App/README.md](../App/README.md#состояния).
+
+## Установка в Copilot CLI
+
+Сначала установите и запустите [приложение](../App/README.md).
+
+### Из GitHub (маркетплейс)
+
+```bash
+copilot plugin marketplace add alekseigolikov/copilot_status_led
+copilot plugin install copilot-status-led@copilot-status-led
+```
+
+То же внутри интерактивного `copilot`: `/plugin marketplace add alekseigolikov/copilot_status_led`, затем `/plugin install copilot-status-led@copilot-status-led` (или через панель `/plugin`).
+
+Репозиторий приватный. CLI клонирует его через `git clone https://github.com/...`; если git не настроен, CLI один раз повторяет попытку с токеном пользователя, вошедшего в Copilot. Если и это не помогло (`Failed to add marketplace ... unable to get password from user`), выполните `/login` в Copilot или настройте git: `gh auth login && gh auth setup-git`.
+
+### Из локального клона
+
+```bash
+cd copilot_status_led
+copilot plugin marketplace add .
+copilot plugin install copilot-status-led@copilot-status-led
+```
+
+Локальный маркетплейс подключается «вживую»: файлы не копируются, изменения в `Copilot/` действуют с новой сессии (или после `/restart`). Не перемещайте и не удаляйте клон.
+
+Прямая установка без маркетплейса (`copilot plugin install alekseigolikov/copilot_status_led:Copilot` или путь к папке `Copilot`) тоже работает, но CLI помечает её как устаревшую.
+
+### Для разработки
+
+```bash
+copilot --plugin-dir ./Copilot               # только на этот запуск, без установки
+copilot --plugin-dir ./Copilot plugin list   # плагин в разделе "External Plugins (via --plugin-dir)"
+```
+
+## Доверенная папка
+
+Хуки (и репозитория, и плагинов) загружаются только в доверенной папке.
+
+- Интерактивный `copilot` спрашивает об этом при запуске — подтвердите (выбор можно запомнить).
+- `copilot -p "..."` — добавьте `--trust-folder` (доверие только на эту сессию, не сохраняется) или один раз подтвердите папку в интерактивном режиме. `COPILOT_ALLOW_ALL=true` тоже включает хуки, но заодно разрешает все инструменты без подтверждения — не используйте его только ради индикатора.
+
+## Установка в приложении GitHub Copilot (не проверено)
+
+Приложение поддерживает хуки из плагинов. По документации:
+
+1. **Customize** → кнопка настроек маркетплейсов рядом со списком маркетплейсов → добавьте репозиторий `alekseigolikov/copilot_status_led` (или его Git URL).
+2. Найдите `copilot-status-led` на странице **Customize** и нажмите **Install**.
+3. Включить или выключить: **Customize** → **Installed** → переключатель у плагина.
+
+Не проверено, присылает ли приложение уведомления `notification` (запрос разрешения) так же, как CLI.
+
+## Windows и PowerShell
+
+- Copilot выполняет поле `powershell` хука через `pwsh.exe`, если он есть в PATH, иначе через `powershell.exe` (с `-NoProfile`). Код встроен прямо в `hooks.json`, файлов `.ps1` нет, поэтому политика выполнения (execution policy) не мешает.
+- Запуск PowerShell добавляет ~0,3–0,5 с к каждому событию.
+- Если PowerShell запрещён полностью (политики компании), хуки не работают, а сбой хука `preToolUse` может запретить Copilot задавать вопросы (`ask_user`).
+- Хуки PowerShell проверены только в pwsh 7 на Linux; на Windows (PowerShell 5.1 и 7) не проверялись.
+
+## Проверка
+
+1. Запустите приложение (`copilot-status-led`) и `copilot` в доверенной папке.
+2. В Copilot выполните `/env` — в списке хуков и плагинов должен быть `copilot-status-led`. Снаружи: `copilot plugin list` — плагин в состоянии `enabled`.
+3. Отправьте запрос — индикатор синий, по окончании зелёный. `copilot-status-led status` (или страница http://127.0.0.1:8787/) показывает события `userPromptSubmitted`, `postToolUse`, `agentStop`.
+4. Если событий нет — включите подробный лог Copilot: `copilot --log-dir ./copilot-logs --log-level all` и найдите в нём запуски хуков.
+
+Если включена локальная песочница Copilot CLI (`/sandbox status`), хуки плагинов выполняются внутри неё по тем же правилам, что и команды агента. Доступ из песочницы к 127.0.0.1 не проверялся; ошибка хука не видна (он всегда завершается с кодом 0), поэтому если индикатор не реагирует, посмотрите сетевые настройки в `/sandbox policy`.
+
+## Обновление и удаление
+
+```bash
+copilot plugin marketplace update copilot-status-led          # обновить каталог
+copilot plugin update copilot-status-led@copilot-status-led
+copilot plugin disable copilot-status-led@copilot-status-led  # временно выключить (enable — включить)
+copilot plugin uninstall copilot-status-led@copilot-status-led
+copilot plugin marketplace remove copilot-status-led
+```
+
+Локальный маркетплейс обновляется через `git pull` в клоне; `uninstall` для него только выключает плагин, файлы остаются на месте.
+
+Порт: хуки обращаются к порту 8787. Если в приложении изменён `port`, замените `8787` во всех хуках `hooks.json` (и в `bash`, и в `powershell`).
