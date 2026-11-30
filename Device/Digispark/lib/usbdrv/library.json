@@ -1,0 +1,16 @@
+{
+  "name": "usbdrv",
+  "version": "0.0.0+825abb8",
+  "description": "V-USB software USB driver by OBJECTIVE DEVELOPMENT Software GmbH: the usbdrv/ files needed for the 16.5 MHz ATtiny85, vendored unmodified from https://github.com/obdev/v-usb (commit 825abb8). Its usbconfig.h is the project's include/usbconfig.h.",
+  "homepage": "https://www.obdev.at/vusb/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/obdev/v-usb.git"
+  },
+  "license": "GPL-2.0-only OR GPL-3.0-only",
+  "platforms": "atmelavr",
+  "build": {
+    "libArchive": false,
+    "flags": "-I../../include"
+  }
+}
