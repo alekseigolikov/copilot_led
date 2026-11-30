@@ -69,3 +69,11 @@ def test_refresh_updates_icon_and_title(tray):
     assert tray._icon.title == "Copilot: Needs you - LED not connected"
     assert tray._icon.icon.size == (64, 64)
     assert tray._icon.menu_updates == 1
+
+
+def test_shows_why_the_led_is_not_connected(tray):
+    tray.core.worker._set_status(error="Digispark HID /dev/hidraw3: permission denied. Install the udev rule ...",
+                                 hint="no USB permission: install the udev rule")
+    tray._refresh()
+    assert tray._icon.title == "Copilot: Idle - LED not connected (no USB permission: install the udev rule)"
+    assert visible_texts(tray._menu())[1] == "LED: not connected (no USB permission: install the udev rule)"

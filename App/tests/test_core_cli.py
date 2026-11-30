@@ -47,3 +47,15 @@ def test_cli_talks_to_the_running_app(config_file, capsys):
     finally:
         core.stop()
     assert cli.main([*args, "status"]) == 1
+
+
+def test_ports_lists_hid_boards(config_file, fake_hid, monkeypatch, capsys):
+    monkeypatch.setattr("copilot_status_led.wled.list_serial_ports", lambda: [])
+    fake_hid().add_board(b"/dev/hidraw3")
+    assert cli.main(["--config", str(config_file), "ports"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "No serial ports found", "/dev/hidraw3\tHID\tCopilot Status LED (Digispark)"]
+    fake_hid(None)
+    assert cli.main(["--config", str(config_file), "ports"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "USB HID needs the hidapi package: pipx inject copilot-status-led hidapi, or pip install hidapi")

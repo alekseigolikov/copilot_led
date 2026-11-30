@@ -7,8 +7,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from copilot_status_led.looks import OFF
-from copilot_status_led.wled import DeviceError, DeviceWorker, HttpTransport, SerialTransport
+from copilot_status_led.looks import OFF, wled_state
+from copilot_status_led.wled import (DeviceError, DeviceWorker, HidTransport, HttpTransport, SerialTransport,
+                                     hid_report, list_hid_devices)
 
 
 class _WledHandler(BaseHTTPRequestHandler):
@@ -134,7 +135,8 @@ def test_worker_follows_target_over_wifi(http_wled, wait_for):
 
 def test_worker_finds_usb_device(serial_wled, wait_for):
     ports = [{"device": "/dev/not-wled", "chip": ""}, {"device": serial_wled.path, "chip": "CH340"}]
-    worker = DeviceWorker(lambda: {"on": True}, {"transport": "auto", "hosts": []}, list_ports_fn=lambda: ports)
+    worker = DeviceWorker(lambda: {"on": True}, {"transport": "auto", "hosts": []},
+                          list_ports_fn=lambda: ports, list_hid_fn=lambda: [])
     worker.start()
     try:
         assert wait_for(lambda: serial_wled.states[-1:] == [{"on": True}])
@@ -142,3 +144,114 @@ def test_worker_finds_usb_device(serial_wled, wait_for):
     finally:
         worker.stop()
     assert wait_for(lambda: serial_wled.states[-1] == OFF)
+
+
+@pytest.mark.parametrize("state, report", [
+    ("working", [1, 4, 0, 80, 255, 120, 160, 0]),  # spinner
+    ("attention", [1, 3, 255, 100, 0, 120, 200, 0]),  # breathe
+    ("error", [1, 2, 255, 0, 0, 120, 200, 0]),  # blink
+    ("done", [1, 1, 0, 255, 40, 120, 128, 0]),  # solid
+    ("idle", [1, 1, 20, 20, 40, 10, 128, 0]),
+    ("off", [1, 0, 0, 0, 0, 0, 0, 0]),
+])
+def test_hid_report_for_every_look(state, report):
+    assert list(hid_report(wled_state(state, {"brightness": 120, "idle": "dim"}))) == report
+
+
+def test_hid_report_for_custom_looks():
+    working = wled_state("working", {"looks": {"working": {"fx": 9, "color": [1, 2, 3]}}})
+    assert list(hid_report(working)) == [1, 1, 1, 2, 3, 120, 160, 0]  # effects the board lacks: solid
+    assert list(hid_report({**working, "bri": 0})) == [1, 0, 0, 0, 0, 0, 0, 0]
+
+
+@pytest.mark.parametrize("style, status, description", [
+    # Report ID first, so "CS" at index 1, as hidapi returns it.
+    ("hidapi", bytes([0, 0x43, 0x53, 1, 0, 1, 12, 0, 0]), "Digispark HID (fw 0.1, 12 LEDs)"),
+    ("hid", bytes([0x43, 0x53, 1, 1, 2, 8, 0, 0]), "Digispark HID (fw 1.2, 8 LEDs)"),
+])
+def test_hid_transport(fake_hid, style, status, description):
+    hid = fake_hid(style)
+    hid.add_board(b"dev1", status)
+    transport = HidTransport(b"dev1")
+    assert transport.connect() == description
+    transport.send(wled_state("error", {}))
+    transport.ping()
+    assert hid.sent == [bytes([0, 1, 2, 255, 0, 0, 120, 200, 0])]
+    assert (len(hid.opened), hid.handles) == (3, 0)  # opened and closed for each operation
+    hid.boards.clear()
+    with pytest.raises(DeviceError, match="dev1"):
+        transport.send(OFF)
+
+
+@pytest.mark.parametrize("status, message", [
+    (b"\x00XY\x01\x00\x01\x0c\x00\x00", "unexpected status report 00 58 59"),
+    (b"\x00CS\x02\x00\x01\x0c\x00\x00", "firmware protocol 2 is not supported"),
+])
+def test_hid_transport_rejects_other_firmware(fake_hid, status, message):
+    fake_hid().add_board(b"dev1", status)
+    with pytest.raises(DeviceError, match=message):
+        HidTransport(b"dev1").connect()
+
+
+def test_hid_permission_error_explains_the_udev_rule(fake_hid, monkeypatch, wait_for):
+    monkeypatch.setattr(sys, "platform", "linux")
+    hid = fake_hid()
+    hid.add_board(b"/dev/hidraw7")
+    hid.open_error = "Failed to open a device with path '/dev/hidraw7': Permission denied"
+    worker = DeviceWorker(lambda: OFF, {"transport": "hid"})
+    worker.start()
+    try:
+        assert wait_for(lambda: worker.status["hint"] == "no USB permission: install the udev rule")
+        assert "Install the udev rule Device/Digispark/99-copilot-status-led.rules" in worker.status["error"]
+    finally:
+        worker.stop()
+
+
+INSTALL_HIDAPI = "pipx inject copilot-status-led hidapi, or pip install hidapi"
+
+
+@pytest.mark.parametrize("mode, style, error, hint", [
+    ("hid", "hidapi", "no Digispark USB HID device found", ""),  # only another V-USB device is plugged in
+    ("hid", None, f"USB HID needs the hidapi package: {INSTALL_HIDAPI}", f"install hidapi: {INSTALL_HIDAPI}"),
+    ("auto", None, "no LED device found", ""),  # WLED users don't need hidapi
+])
+def test_without_a_hid_board(fake_hid, wait_for, mode, style, error, hint):
+    fake_hid(style)
+    worker = DeviceWorker(lambda: OFF, {"transport": mode, "hosts": []}, list_ports_fn=lambda: [])
+    worker.start()
+    try:
+        assert wait_for(lambda: (worker.status["error"], worker.status["hint"]) == (error, hint))
+        assert not worker.status["connected"]
+    finally:
+        worker.stop()
+
+
+def test_auto_mode_prefers_a_hid_board(fake_hid, http_wled, wait_for):
+    hid = fake_hid()
+    hid.add_board(b"dev2")
+    hid.add_board(b"dev1")
+    assert [d["name"] for d in list_hid_devices()] == ["dev1", "dev2"]
+    worker = DeviceWorker(lambda: wled_state("working", {}), {"transport": "auto", "hosts": [http_wled.host]},
+                          list_ports_fn=lambda: [])
+    worker.start()
+    try:
+        assert wait_for(lambda: hid.sent[-1:] == [bytes([0, 1, 4, 0, 80, 255, 120, 160, 0])])
+        assert worker.status["transport"] == "hid"
+        assert worker.status["description"] == "Digispark HID (fw 0.1, 12 LEDs)"
+    finally:
+        worker.stop()
+    assert hid.sent[-1] == bytes([0, 1, 0, 0, 0, 0, 0, 0, 0])
+    assert set(hid.opened) == {b"dev1"} and http_wled.states == []
+
+
+@pytest.mark.parametrize("style", ["hidapi", None])
+def test_auto_mode_falls_back_without_a_hid_board(fake_hid, http_wled, wait_for, style):
+    fake_hid(style)
+    worker = DeviceWorker(lambda: {"on": True}, {"transport": "auto", "hosts": [http_wled.host]},
+                          list_ports_fn=lambda: [])
+    worker.start()
+    try:
+        assert wait_for(lambda: http_wled.states[-1:] == [{"on": True}])
+        assert worker.status["transport"] == "http"
+    finally:
+        worker.stop()

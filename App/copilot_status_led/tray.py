@@ -81,6 +81,7 @@ class Tray:
             device["connected"],
             device["description"],
             device["web_url"],
+            device.get("hint"),
             tuple((s["id"], s["state"], s["cwd"]) for s in snapshot["sessions"]),
         )
 
@@ -116,9 +117,10 @@ class Tray:
         title = f"Copilot: {LABELS.get(self.core.display_state(), '?')}"
         if self.core.paused:
             title += " (paused)"
-        if not self.core.worker.status["connected"]:
-            title += " - LED not connected"
-        return title
+        device = self.core.worker.status
+        if not device["connected"]:
+            title += " - LED not connected" + (f" ({device['hint']})" if device.get("hint") else "")
+        return title[:127]  # Windows tooltips hold at most 127 characters
 
     # Menu --------------------------------------------------------------------------------------
 
@@ -145,6 +147,8 @@ class Tray:
         device = self.core.worker.status
         if device["connected"]:
             return f"LED: {device['description']}"
+        if device.get("hint"):
+            return f"LED: not connected ({device['hint']})"
         return "LED: not connected" + (" (searching...)" if not device["error"] else "")
 
     def _session_items(self) -> list:

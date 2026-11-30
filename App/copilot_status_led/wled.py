@@ -1,9 +1,13 @@
-"""Talking to the WLED board: JSON API over Wi-Fi (HTTP) or the same JSON over USB serial."""
+"""Talking to the LED device: WLED's JSON API over Wi-Fi (HTTP) or USB serial, or the Digispark USB HID board."""
 from __future__ import annotations
 
+import contextlib
 import http.client
+import importlib
 import json
 import logging
+import os
+import sys
 import threading
 import time
 import urllib.request
@@ -25,9 +29,22 @@ USB_UART_CHIPS = {0x1A86: "CH340", 0x10C4: "CP210x", 0x0403: "FTDI", 0x067B: "PL
 RESEND_SECONDS = 30.0
 RETRY_SECONDS = 10.0
 
+# Digispark USB HID board (Device/Digispark). V-USB's shared VID/PID, so the strings identify our firmware.
+HID_VID, HID_PID = 0x16C0, 0x05DF
+HID_MANUFACTURER = "github.com/alekseigolikov"
+HID_PRODUCT = "Copilot Status LED"
+HID_PROTOCOL = 1
+HID_SET_LOOK = 0x01
+# WLED effect id -> board effect (0 off, 1 solid, 2 blink, 3 breathe, 4 spinner). Other effects show solid.
+HID_EFFECTS = {0: 1, 1: 2, 2: 3, 47: 4}
+UDEV_RULE = "Device/Digispark/99-copilot-status-led.rules"
+
 
 class DeviceError(Exception):
-    pass
+    def __init__(self, message: str, hint: str = ""):
+        super().__init__(message)
+        # Short advice for the tray, e.g. "pip install hidapi".
+        self.hint = hint
 
 
 def _compact(state: dict) -> bytes:
@@ -184,17 +201,193 @@ def list_serial_ports() -> list[dict]:
     ]
 
 
+def hid_report(state: dict) -> bytes:
+    """The board's 8-byte "set look" feature report for a WLED JSON state."""
+    seg = state.get("seg")
+    if isinstance(seg, list):
+        seg = seg[0] if seg else {}
+    if not isinstance(seg, dict):
+        seg = {}
+    brightness = _byte(state.get("bri"), 128)
+    if not state.get("on", True) or not seg.get("on", True) or brightness == 0:
+        return bytes([HID_SET_LOOK, 0, 0, 0, 0, 0, 0, 0])
+    colors = seg.get("col")
+    color = colors[0] if isinstance(colors, list) and colors else None
+    if not isinstance(color, (list, tuple)) or len(color) < 3:
+        color = [255, 255, 255]
+    r, g, b = (_byte(c, 0) for c in color[:3])
+    effect = HID_EFFECTS.get(seg.get("fx", 0), 1)
+    return bytes([HID_SET_LOOK, effect, r, g, b, brightness, _byte(seg.get("sx"), 128), 0])
+
+
+def _byte(value: Any, default: int) -> int:
+    try:
+        return max(0, min(255, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _parse_hid_status(data: bytes) -> dict | None:
+    """Status report: "CS", protocol, firmware major, minor, LED count, effect, brightness.
+
+    Depending on the OS, hidapi returns the report-ID byte first or not, so "CS" is at index 0 or 1."""
+    for start in (0, 1):
+        report = data[start:start + 8]
+        if report[:2] == b"CS" and len(report) >= 6:
+            return {"protocol": report[2], "firmware": f"{report[3]}.{report[4]}", "leds": report[5]}
+    return None
+
+
+def _load_hid() -> Any:
+    """hidapi's module, or None if it isn't installed.
+
+    On Linux its hidraw backend is preferred: it reads device names without extra permissions and keeps
+    the kernel driver attached (the "hid" module there uses libusb)."""
+    for name in ("hidraw", "hid") if sys.platform.startswith("linux") else ("hid",):
+        try:
+            module = importlib.import_module(name)
+        except (ImportError, OSError):
+            continue
+        if hasattr(module, "enumerate"):
+            return module
+    return None
+
+
+def _require_hid() -> Any:
+    hid = _load_hid()
+    if hid is None:
+        install = "pipx inject copilot-status-led hidapi, or pip install hidapi"
+        raise DeviceError(f"USB HID needs the hidapi package: {install}", hint=f"install hidapi: {install}")
+    return hid
+
+
+def _hid_path_name(path: Any) -> str:
+    return path.decode("utf-8", "replace") if isinstance(path, bytes) else str(path)
+
+
+def list_hid_devices() -> list[dict]:
+    """Connected boards with our firmware, sorted by path. Raises DeviceError if hidapi is missing."""
+    hid = _require_hid()
+    try:
+        found = hid.enumerate(HID_VID, HID_PID)
+    except Exception as e:  # noqa: BLE001 - e.g. libusb fails to initialize
+        raise DeviceError(f"USB HID: {e}") from e
+    paths = {
+        d["path"] for d in found
+        if (d.get("manufacturer_string") or "").strip() == HID_MANUFACTURER
+        and (d.get("product_string") or "").strip() == HID_PRODUCT
+    }
+    return [{"path": path, "name": _hid_path_name(path)} for path in sorted(paths)]
+
+
+def _hid_error_text(device: Any) -> str:
+    """hidapi's own message, e.g. "Failed to open a device with path '/dev/hidraw3': Permission denied"."""
+    try:
+        text = device.error()
+    except Exception:  # noqa: BLE001 - not every binding has it
+        return ""
+    # The libusb backend has no messages ("not implemented"); "Success" means no error was recorded.
+    return "" if not isinstance(text, str) or text == "Success" or "not implemented" in text else text
+
+
+def _open_hid(hid: Any, path: bytes) -> Any:
+    if not hasattr(hid, "device"):
+        return hid.Device(path=path)  # the "hid" package (ctypes) has the same methods
+    device = hid.device()  # the "hidapi" package (cython-hidapi)
+    try:
+        device.open_path(path)
+    except Exception as e:  # noqa: BLE001 - its "open failed" doesn't say why; hidapi's message does
+        raise OSError(_hid_error_text(device) or str(e)) from e
+    return device
+
+
+class HidTransport:
+    """Digispark USB HID board: renders the effects itself from a "set look" feature report.
+
+    The device is opened for each operation, so unplugging it, plugging it back in and the bootloader
+    (which shows up as another device for ~5 s after plug-in) need no special handling."""
+
+    kind = "hid"
+    web_url = None
+
+    def __init__(self, path: bytes):
+        self.path = path
+        self.name = _hid_path_name(path)
+        self.description = "Digispark HID"
+
+    def connect(self) -> str:
+        status = self._status()
+        self.description = f"Digispark HID (fw {status['firmware']}, {status['leds']} LEDs)"
+        return self.description
+
+    def send(self, state: dict) -> None:
+        # hidapi expects the report ID first; 0 = the board has no report IDs (not transmitted).
+        report = bytes([0]) + hid_report(state)
+
+        def write(device: Any) -> None:
+            result = device.send_feature_report(report)
+            if isinstance(result, int) and result < 0:  # cython-hidapi returns -1 instead of raising
+                raise OSError("write failed")
+
+        self._call(write)
+
+    def ping(self) -> None:
+        self._status()
+
+    def close(self) -> None:
+        pass
+
+    def _status(self) -> dict:
+        data = self._call(lambda device: bytes(device.get_feature_report(0, 9)))
+        status = _parse_hid_status(data)
+        if status is None:
+            raise DeviceError(f"Digispark HID {self.name}: unexpected status report {data.hex(' ') or '(empty)'}")
+        if status["protocol"] != HID_PROTOCOL:
+            raise DeviceError(f"Digispark HID {self.name}: firmware protocol {status['protocol']} is not supported "
+                              f"(expected {HID_PROTOCOL}); update the app or the firmware")
+        return status
+
+    def _call(self, action: Callable[[Any], Any]) -> Any:
+        hid = _require_hid()
+        device = None
+        try:
+            device = _open_hid(hid, self.path)
+            return action(device)
+        except Exception as e:  # noqa: BLE001 - hidapi bindings raise OSError, ValueError or their own errors
+            text = (_hid_error_text(device) if device is not None else "") or str(e) or type(e).__name__
+            raise self._error(text) from e
+        finally:
+            if device is not None:
+                with contextlib.suppress(Exception):
+                    device.close()
+
+    def _error(self, text: str) -> DeviceError:
+        if sys.platform.startswith("linux") and self._permission_denied(text):
+            return DeviceError(f"Digispark HID {self.name}: permission denied. Install the udev rule {UDEV_RULE} "
+                               "(see Device/Digispark/README.md) and plug the board in again",
+                               hint="no USB permission: install the udev rule")
+        return DeviceError(f"Digispark HID {self.name}: {text}")
+
+    def _permission_denied(self, text: str) -> bool:
+        if "permission denied" in text.lower():
+            return True
+        path = os.fsencode(self.path)
+        return path.startswith(b"/dev/") and os.path.exists(path) and not os.access(path, os.R_OK | os.W_OK)
+
+
 class DeviceWorker(threading.Thread):
     """Keeps the LED ring in sync with get_target(), (re)connecting as needed."""
 
     def __init__(self, get_target: Callable[[], dict], settings: dict,
                  on_change: Callable[[], None] | None = None,
-                 list_ports_fn: Callable[[], list] = list_serial_ports):
+                 list_ports_fn: Callable[[], list] = list_serial_ports,
+                 list_hid_fn: Callable[[], list] = list_hid_devices):
         super().__init__(name="wled-device", daemon=True)
         self.settings = settings
         self._get_target = get_target
         self._on_change = on_change
         self._list_ports = list_ports_fn
+        self._list_hid = list_hid_fn
         self._wake = threading.Event()
         self._quit = False
         self._reconnect = False
@@ -205,8 +398,10 @@ class DeviceWorker(threading.Thread):
         # Ports that didn't answer like WLED. Not probed again (opening a port can reset other boards)
         # until they are unplugged or the user asks to reconnect.
         self._rejected: set[str] = set()
+        self._hid_skipped = ""
         self._status_lock = threading.Lock()
-        self._status = {"connected": False, "description": "", "error": "", "transport": "", "web_url": None}
+        self._status = {"connected": False, "description": "", "error": "", "hint": "", "transport": "",
+                        "web_url": None}
 
     @property
     def status(self) -> dict:
@@ -282,7 +477,7 @@ class DeviceWorker(threading.Thread):
             self._transport.send(target)
         except DeviceError as e:
             log.warning("Lost the LED device: %s", e)
-            self._disconnect(str(e))
+            self._disconnect(str(e), e.hint)
             self._next_discovery = time.monotonic() + 2.0
             return
         self._last_sent, self._last_sent_at = target, now
@@ -290,6 +485,32 @@ class DeviceWorker(threading.Thread):
     def _discover(self) -> None:
         mode = self.settings.get("transport", "auto")
         errors: list[str] = []
+        hints: list[str] = []
+        if mode in ("auto", "hid"):
+            # Checked first: cheap, and the board is identified by its USB strings without probing.
+            try:
+                devices = self._list_hid()
+            except DeviceError as e:
+                devices = []
+                if mode == "hid":
+                    errors.append(str(e))
+                    hints.append(e.hint)
+                elif str(e) != self._hid_skipped:
+                    # Optional in auto mode (e.g. hidapi missing): WLED users don't need it.
+                    log.debug("Skipping USB HID: %s", e)
+                self._hid_skipped = str(e)
+            if mode == "hid" and not devices and not errors:
+                errors.append("no Digispark USB HID device found")
+            for device in devices:
+                transport = HidTransport(device["path"])
+                try:
+                    transport.connect()
+                except DeviceError as e:
+                    errors.append(str(e))
+                    hints.append(e.hint)
+                    continue
+                self._attach(transport)
+                return
         if mode in ("auto", "serial"):
             fixed = (self.settings.get("serial_port") or "").strip()
             if fixed:
@@ -322,21 +543,22 @@ class DeviceWorker(threading.Thread):
                     continue
                 self._attach(transport)
                 return
-        error = "; ".join(errors[-3:]) or "no WLED device found"
+        error = "; ".join(errors[-3:]) or "no LED device found"
         if self.status["error"] != error:
-            log.info("WLED not found: %s", error)
-        self._set_status(connected=False, description="", error=error, transport="", web_url=None)
+            log.info("LED device not found: %s", error)
+        self._set_status(connected=False, description="", error=error, hint=next(filter(None, hints), ""),
+                         transport="", web_url=None)
 
     def _attach(self, transport: Any) -> None:
         log.info("Connected to %s", transport.description)
         self._transport = transport
         self._last_sent, self._last_sent_at = None, time.monotonic()
-        self._set_status(connected=True, description=transport.description, error="",
+        self._set_status(connected=True, description=transport.description, error="", hint="",
                          transport=transport.kind, web_url=transport.web_url)
 
-    def _disconnect(self, error: str) -> None:
+    def _disconnect(self, error: str, hint: str = "") -> None:
         if self._transport is not None:
             self._transport.close()
             self._transport = None
         self._last_sent = None
-        self._set_status(connected=False, description="", error=error, transport="", web_url=None)
+        self._set_status(connected=False, description="", error=error, hint=hint, transport="", web_url=None)

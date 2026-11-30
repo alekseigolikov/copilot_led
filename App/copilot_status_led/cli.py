@@ -49,11 +49,14 @@ def _api(port: int, path: str, body: dict | None = None) -> dict:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=APP_NAME,
-        description="Shows GitHub Copilot status on a WLED LED ring. Without a command, runs the app.")
+        description="Shows GitHub Copilot status on an LED ring (WLED or a Digispark USB HID board). "
+                    "Without a command, runs the app.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--config", type=Path, help=f"settings file (default: {config.config_path()})")
     parser.add_argument("--port", type=int, help="local port for Copilot hooks (default: 8787)")
-    parser.add_argument("--transport", choices=config.TRANSPORTS, help="how to reach the LED device")
+    parser.add_argument("--transport", choices=config.TRANSPORTS,
+                        help="how to reach the LED device: hid = Digispark on USB, serial = WLED on USB, "
+                             "http = WLED on Wi-Fi, auto = the first one found in that order (default)")
     parser.add_argument("--serial-port", help="USB serial port, e.g. COM5 or /dev/cu.usbserial-1410")
     parser.add_argument("--host", action="append", dest="hosts", metavar="HOST",
                         help="WLED address on Wi-Fi (repeatable)")
@@ -65,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     state.add_argument("state", choices=STATE_CHOICES)
     state.add_argument("--session", help="session id (default: a 'manual' session)")
     commands.add_parser("status", help="print the running app's status")
-    commands.add_parser("ports", help="list serial ports")
+    commands.add_parser("ports", help="list serial ports and Digispark USB HID devices")
     auto = commands.add_parser("autostart", help="start the app at login")
     auto.add_argument("action", choices=("on", "off", "status"))
     return parser
@@ -99,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if command == "ports":
-        from .wled import list_serial_ports
+        from .wled import HID_PRODUCT, DeviceError, list_hid_devices, list_serial_ports
 
         ports = list_serial_ports()
         for port in ports:
@@ -107,6 +110,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{port['device']}\t{chip}\t{port['description']}")
         if not ports:
             print("No serial ports found")
+        try:
+            devices = list_hid_devices()
+        except DeviceError as e:
+            print(e)
+        else:
+            for device in devices:
+                print(f"{device['name']}\tHID\t{HID_PRODUCT} (Digispark)")
+            if not devices:
+                print("No Digispark USB HID devices found")
         return 0
 
     if command == "autostart":

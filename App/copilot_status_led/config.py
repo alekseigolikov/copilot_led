@@ -15,7 +15,8 @@ log = logging.getLogger(__name__)
 
 DEFAULTS: dict[str, Any] = {
     "port": DEFAULT_PORT,
-    # auto: USB serial if a WLED board is plugged in, otherwise Wi-Fi (hosts below).
+    # auto: a Digispark USB HID board if one is plugged in, else a WLED board on USB serial,
+    # else Wi-Fi (hosts below). Or exactly one of "hid", "serial", "http".
     "transport": "auto",
     # e.g. "COM5" or "/dev/cu.usbserial-1410"; empty = autodetect.
     "serial_port": "",
@@ -30,7 +31,7 @@ DEFAULTS: dict[str, Any] = {
     "looks": {},
 }
 
-TRANSPORTS = ("auto", "http", "serial")
+TRANSPORTS = ("auto", "http", "serial", "hid")
 
 
 def config_dir() -> Path:
