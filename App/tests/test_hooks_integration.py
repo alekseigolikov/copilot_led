@@ -13,6 +13,26 @@ from copilot_status_led.server import Handlers, HookServer
 
 HOOKS_FILE = Path(__file__).resolve().parents[2] / "Copilot" / "com.github.copilot" / "hooks" / "hooks.json"
 SHELLS = {"bash": ["bash", "-c"], "powershell": ["pwsh", "-NoProfile", "-NonInteractive", "-Command"]}
+# A hook payload with secrets, including allowlisted keys nested in objects and inside strings.
+PAYLOAD = {
+    "sessionId": "s1",
+    "timestamp": 1700000000000,
+    "toolArgs": {"command": "secret", "cwd": "/secret", "list": [{"sessionId": "secret", "agentId": "x"}, 1, None]},
+    "cwd": "C:\\git\\проект \"q\"",
+    "toolName": "ask_user",
+    "agentId": "agent-1",
+    "prompt": "secret \"reason\": \"secret\" {[",
+    "toolResult": {"resultType": "success", "textResultForLlm": "secret \\ \"cwd\": \"/secret\"} ]"},
+    "error": {"message": "secret", "name": "Error"},
+    "errorContext": "model_call",
+    "recoverable": True,
+    "notification_type": "permission_prompt",
+    "title": "secret",
+    "message": "secret",
+    "reason": {"secret": "secret"},
+}
+FORWARDED = {key: PAYLOAD[key] for key in ("sessionId", "timestamp", "cwd", "toolName", "agentId", "errorContext",
+                                           "recoverable", "notification_type")}
 
 
 def hook_entries():
@@ -23,8 +43,8 @@ def hook_entries():
 def run_hook(shell, entry, payload):
     if shutil.which(SHELLS[shell][0]) is None or (shell == "bash" and shutil.which("curl") is None):
         pytest.skip(f"{SHELLS[shell][0]} is not available")
-    return subprocess.run([*SHELLS[shell], entry[shell]], input=json.dumps(payload).encode("utf-8"),
-                          capture_output=True, timeout=entry["timeoutSec"])
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")  # as Copilot sends it: raw UTF-8
+    return subprocess.run([*SHELLS[shell], entry[shell]], input=data, capture_output=True, timeout=entry["timeoutSec"])
 
 
 def port_is_free():
@@ -51,12 +71,11 @@ def received():
 
 @pytest.mark.parametrize("shell", SHELLS)
 @pytest.mark.parametrize("event, entry", hook_entries(), ids=[e for e, _ in hook_entries()])
-def test_hook_posts_its_event(received, shell, event, entry):
-    payload = {"sessionId": "s1", "timestamp": 1, "cwd": "/tmp/проект", "toolName": "ask_user"}
-    result = run_hook(shell, entry, payload)
+def test_hook_posts_only_the_fields_the_app_uses(received, shell, event, entry):
+    result = run_hook(shell, entry, PAYLOAD)
     # A failing preToolUse hook would deny the tool call, and any output is parsed by Copilot.
     assert (result.returncode, result.stdout) == (0, b"")
-    assert received[-1] == (event, payload)
+    assert received[-1] == (event, FORWARDED)
 
 
 @pytest.mark.parametrize("shell", SHELLS)

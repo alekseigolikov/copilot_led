@@ -15,7 +15,24 @@ from .looks import LABELS, PRIORITY, STATES
 log = logging.getLogger(__name__)
 
 ASK_TOOLS = {"ask_user", "askuserquestion"}
-ATTENTION_NOTIFICATIONS = {"permission_prompt", "elicitation_dialog", "elicitation_url_dialog"}
+ATTENTION_NOTIFICATIONS = {
+    "permission_prompt": "Copilot needs your permission",
+    "elicitation_dialog": "Copilot needs your input",
+    "elicitation_url_dialog": "Copilot needs your input",
+}
+ERROR_CONTEXTS = {
+    "model_call": "Model error",
+    "tool_execution": "Tool error",
+    "system": "System error",
+    "user_input": "Input error",
+}
+# The only hook payload fields the app reads (camelCase and VS Code formats). The plugin's hooks send
+# nothing else; anything else (prompts, tool arguments and results, messages) is dropped on arrival.
+PAYLOAD_FIELDS = frozenset({
+    "hook_event_name", "hookEventName", "sessionId", "session_id", "timestamp", "cwd", "toolName", "tool_name",
+    "agentId", "agent_id", "notification_type", "notificationType", "reason", "recoverable", "errorContext",
+    "error_context",
+})
 TOOL_EVENTS = ("pretooluse", "posttooluse", "posttoolusefailure")
 DEFAULT_SESSION = "default"
 MANUAL_SESSION = "manual"
@@ -52,6 +69,14 @@ def event_time(value: Any, fallback: float) -> float:
     return fallback
 
 
+def minimal_payload(payload: Any) -> dict:
+    """The scalar PAYLOAD_FIELDS of a hook payload."""
+    if not isinstance(payload, dict):
+        return {}
+    return {key: value for key, value in payload.items()
+            if key in PAYLOAD_FIELDS and isinstance(value, (str, int, float, bool))}
+
+
 def _text(value: Any, limit: int = 200) -> str:
     return " ".join(str(value or "").split())[:limit]
 
@@ -83,10 +108,10 @@ class Session:
 
 
 def transition(name: str, payload: dict) -> tuple[str, str] | None:
-    """Map a normalized hook event to (state, detail), ("start", source), ("end", reason),
-    ("pending-error", message) or None."""
+    """Map a normalized hook event to (state, detail), ("start", ""), ("end", reason),
+    ("pending-error", detail) or None."""
     if name == "sessionstart":
-        return "start", _text(payload.get("source"))
+        return "start", ""
     if name in ("userpromptsubmitted", "userpromptsubmit"):
         return "working", ""
     if name in TOOL_EVENTS:
@@ -97,14 +122,13 @@ def transition(name: str, payload: dict) -> tuple[str, str] | None:
     if name == "notification":
         kind = _text(payload.get("notification_type") or payload.get("notificationType"), 60)
         if kind in ATTENTION_NOTIFICATIONS:
-            return "attention", _text(payload.get("title") or payload.get("message") or kind)
+            return "attention", ATTENTION_NOTIFICATIONS[kind]
         return None
     if name in ("agentstop", "stop"):
         return "done", ""
     if name == "erroroccurred":
-        error = payload.get("error")
-        message = _text(error.get("message") if isinstance(error, dict) else error) or "Error"
-        return ("pending-error" if payload.get("recoverable") is True else "error"), message
+        detail = ERROR_CONTEXTS.get(payload.get("errorContext") or payload.get("error_context"), "Error")
+        return ("pending-error" if payload.get("recoverable") is True else "error"), detail
     if name == "sessionend":
         return "end", _text(payload.get("reason"), 40)
     return None
@@ -146,7 +170,7 @@ class Tracker:
 
     def handle(self, event: str | None, payload: Any) -> bool:
         """Apply a hook event. Returns True if any session state changed."""
-        payload = payload if isinstance(payload, dict) else {}
+        payload = minimal_payload(payload)
         raw_name = event or payload.get("hook_event_name") or payload.get("hookEventName") or ""
         name = normalize_event(raw_name)
         sid = _text(payload.get("sessionId") or payload.get("session_id"), 100) or DEFAULT_SESSION

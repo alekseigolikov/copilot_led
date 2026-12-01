@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from copilot_status_led.status import ERROR_GRACE_SECONDS, Tracker, event_time
@@ -91,9 +93,23 @@ def test_late_events_do_not_override_newer_state(tracker, clock):
 
 def test_errors(tracker, clock):
     send(tracker, clock, "userPromptSubmitted")
-    send(tracker, clock, "errorOccurred", at=1, recoverable=False, error={"message": "model failed"})
+    send(tracker, clock, "errorOccurred", at=1, recoverable=False, errorContext="model_call",
+         error={"message": "model failed", "name": "Error"})
     assert tracker.overall() == "error"
-    assert tracker.snapshot()["sessions"][0]["detail"] == "model failed"
+    assert tracker.snapshot()["sessions"][0]["detail"] == "Model error"
+
+
+def test_keeps_no_text_from_hook_payloads(tracker, clock):
+    secret = "secret text"
+    send(tracker, clock, "userPromptSubmitted", prompt=secret)
+    send(tracker, clock, "preToolUse", at=1, toolName="bash", toolArgs={"command": secret})
+    send(tracker, clock, "notification", at=2, notification_type="permission_prompt", title=secret, message=secret)
+    assert tracker.snapshot()["sessions"][0]["detail"] == "Copilot needs your permission"
+    send(tracker, clock, "errorOccurred", at=3, recoverable=False, errorContext="tool_execution",
+         error={"message": secret, "name": "Error", "stack": secret})
+    snapshot = tracker.snapshot()
+    assert snapshot["sessions"][0]["detail"] == "Tool error"
+    assert secret not in json.dumps(snapshot)
 
 
 def test_recoverable_error_turns_red_only_if_nothing_follows(tracker, clock):
@@ -101,14 +117,15 @@ def test_recoverable_error_turns_red_only_if_nothing_follows(tracker, clock):
     send(tracker, clock, "userPromptSubmitted", sid="retried")
     send(tracker, clock, "userPromptSubmitted", sid="failed")
     send(tracker, clock, "errorOccurred", sid="retried", at=1, recoverable=True, error={"message": "overloaded"})
-    send(tracker, clock, "errorOccurred", sid="failed", at=1, recoverable=True, error={"message": "bad request"})
+    send(tracker, clock, "errorOccurred", sid="failed", at=1, recoverable=True, errorContext="model_call",
+         error={"message": "bad request"})
     assert states(tracker) == {"retried": "working", "failed": "working"}
     clock.now += 2
     send(tracker, clock, "agentStop", sid="retried")
     clock.now += ERROR_GRACE_SECONDS
     tracker.expire()
     assert states(tracker) == {"retried": "done", "failed": "error"}
-    assert tracker.snapshot()["sessions"][0]["detail"] == "bad request"
+    assert tracker.snapshot()["sessions"][0]["detail"] == "Model error"
 
 
 def test_repeated_recoverable_errors_do_not_extend_grace(tracker, clock):
