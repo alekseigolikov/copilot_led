@@ -8,6 +8,7 @@
 |---|---|---|
 | **ESP8266 + WLED** (рекомендуется) | Wi‑Fi или USB | этот файл |
 | **Digispark ATtiny85** | только USB (HID), без Wi‑Fi | [Digispark/README.md](Digispark/README.md) |
+| **Beetle ATmega32U4** | только USB (HID), без Wi‑Fi; аппаратный USB, стартует сразу | [Beetle/README.md](Beetle/README.md) |
 
 ESP32 с WLED тоже подойдёт: режимы и настройка те же, только GPIO данных выберите под свою плату (у WLED на ESP32 по умолчанию это GPIO 16).
 
@@ -86,7 +87,7 @@ esptool -p COM5 write-flash 0x0 WLED_16.0.1_ESP8266.bin
 |---|---|---|
 | `http` | Wi‑Fi: `POST http://<адрес>/json/state` | адреса из `hosts` по порядку; по умолчанию `copilot-led.local`, затем `4.3.2.1` |
 | `serial` | USB: тот же JSON в порт платы, 115200 бод | порты с чипами CH340, CP210x, FTDI, PL2303, Espressif; другой чип — укажите `serial_port` |
-| `auto` (по умолчанию) | первое найденное | Digispark (USB HID) → WLED по USB → WLED по Wi‑Fi |
+| `auto` (по умолчанию) | первое найденное | USB HID (Digispark, Beetle) → WLED по USB → WLED по Wi‑Fi |
 
 `copilot-status-led ports` покажет порты и их чипы. В меню значка строка «LED: …» показывает, к чему подключено приложение; «Reconnect LED» запускает поиск заново.
 

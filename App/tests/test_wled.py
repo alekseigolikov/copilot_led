@@ -166,8 +166,8 @@ def test_hid_report_for_custom_looks():
 
 @pytest.mark.parametrize("style, status, description", [
     # Report ID first, so "CS" at index 1, as hidapi returns it.
-    ("hidapi", bytes([0, 0x43, 0x53, 1, 0, 1, 12, 0, 0]), "Digispark HID (fw 0.1, 12 LEDs)"),
-    ("hid", bytes([0x43, 0x53, 1, 1, 2, 8, 0, 0]), "Digispark HID (fw 1.2, 8 LEDs)"),
+    ("hidapi", bytes([0, 0x43, 0x53, 1, 0, 1, 12, 0, 0]), "USB HID (fw 0.1, 12 LEDs)"),
+    ("hid", bytes([0x43, 0x53, 1, 1, 2, 8, 0, 0]), "USB HID (fw 1.2, 8 LEDs)"),
 ])
 def test_hid_transport(fake_hid, style, status, description):
     hid = fake_hid(style)
@@ -211,7 +211,7 @@ INSTALL_HIDAPI = "pipx inject copilot-status-led hidapi, or pip install hidapi"
 
 
 @pytest.mark.parametrize("mode, style, error, hint", [
-    ("hid", "hidapi", "no Digispark USB HID device found", ""),  # only another V-USB device is plugged in
+    ("hid", "hidapi", "no USB HID board (Digispark or Beetle) found", ""),  # only another V-USB device is plugged in
     ("hid", None, f"USB HID needs the hidapi package: {INSTALL_HIDAPI}", f"install hidapi: {INSTALL_HIDAPI}"),
     ("auto", None, "no LED device found", ""),  # WLED users don't need hidapi
 ])
@@ -237,7 +237,7 @@ def test_auto_mode_prefers_a_hid_board(fake_hid, http_wled, wait_for):
     try:
         assert wait_for(lambda: hid.sent[-1:] == [bytes([0, 1, 4, 0, 80, 255, 120, 160, 0])])
         assert worker.status["transport"] == "hid"
-        assert worker.status["description"] == "Digispark HID (fw 0.1, 12 LEDs)"
+        assert worker.status["description"] == "USB HID (fw 0.1, 12 LEDs)"
     finally:
         worker.stop()
     assert hid.sent[-1] == bytes([0, 1, 0, 0, 0, 0, 0, 0, 0])

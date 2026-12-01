@@ -4,13 +4,13 @@
 
 - принимает события хуков Copilot на `http://127.0.0.1:8787/hook/<событие>` — их отправляет [плагин](../Copilot/README.md);
 - хранит состояние каждой сессии Copilot и выбирает самое срочное;
-- управляет устройством: WLED по Wi‑Fi (HTTP JSON API) или по USB (тот же JSON через последовательный порт), либо Digispark по USB HID (см. [ниже](#digispark-usb-hid)).
+- управляет устройством: WLED по Wi‑Fi (HTTP JSON API) или по USB (тот же JSON через последовательный порт), либо плата Digispark или Beetle по USB HID (см. [ниже](#usb-hid-digispark-beetle)).
 
 Значок: macOS — в строке меню (без значка в Dock), Windows — в области уведомлений, Linux — в трее.
 
 ## Требования
 
-- Python 3.9+. Зависимости (`pyserial`, `pystray`, `Pillow`, `hidapi`) ставятся автоматически; `hidapi` (нужен только для Digispark) — кроме Windows on ARM и 32‑битного ARM Linux, см. [ниже](#digispark-usb-hid).
+- Python 3.9+. Зависимости (`pyserial`, `pystray`, `Pillow`, `hidapi`) ставятся автоматически; `hidapi` (нужен только для плат USB HID) — кроме Windows on ARM и 32‑битного ARM Linux, см. [ниже](#usb-hid-digispark-beetle).
 - [pipx](https://pipx.pypa.io/) — рекомендуемый способ установки.
 - **Linux, значок с меню.** pystray нужны PyGObject, GTK 3 и (Ayatana)AppIndicator. Без них значок рисуется через X11 (backend `xorg`), но **без меню** — нет даже «Quit». Debian/Ubuntu:
 
@@ -70,11 +70,11 @@ copilot-status-led --no-tray -v    # без значка, подробный л�
 
 ## Первая настройка
 
-1. Подготовьте устройство: [WLED на ESP8266](../Device/README.md) или [Digispark](../Device/Digispark/README.md).
+1. Подготовьте устройство: [WLED на ESP8266](../Device/README.md) или своя прошивка на [Digispark](../Device/Digispark/README.md) или [Beetle](../Device/Beetle/README.md).
 2. Запустите приложение и выберите подключение:
    - **USB (WLED)** — подключите плату кабелем. В режиме `auto` приложение само опрашивает порты с известными USB‑UART‑чипами: CH340, CP210x, FTDI, PL2303, Espressif (имя чипа видно в `copilot-status-led ports`). Другой чип или несколько плат — укажите `serial_port`.
    - **Wi‑Fi (WLED)** — по умолчанию проверяются `copilot-led.local`, затем `4.3.2.1` (адрес собственной точки доступа WLED). Задайте в WLED mDNS‑имя `copilot-led` (Config → WiFi & Network → mDNS address; в сборке WLED из [Device](../Device/README.md) оно уже задано) или впишите IP платы в `hosts`.
-   - **Digispark (USB HID)** — см. [ниже](#digispark-usb-hid).
+   - **Digispark или Beetle (USB HID)** — см. [ниже](#usb-hid-digispark-beetle).
 3. Проверьте кольцо: меню «Test colors» (каждый цвет на 5 с) или
 
    ```bash
@@ -84,7 +84,7 @@ copilot-status-led --no-tray -v    # без значка, подробный л�
 
 4. Установите [плагин Copilot](../Copilot/README.md) и при желании включите [автозапуск](#автозапуск).
 
-Как идёт поиск: в режиме `auto` сначала Digispark (USB HID), затем WLED по USB, затем WLED по Wi‑Fi (список `hosts`). Если устройство не найдено, поиск повторяется каждые 10 с; состояние переотправляется каждые 30 с. Порт, который не ответил как WLED, больше не опрашивается, пока его не переподключат или не нажмут «Reconnect LED». Открытие порта может перезагрузить другие Arduino‑подобные платы — чтобы их не трогать, задайте `transport: "http"` или конкретный `serial_port`.
+Как идёт поиск: в режиме `auto` сначала платы USB HID (Digispark, Beetle), затем WLED по USB, затем WLED по Wi‑Fi (список `hosts`). Если устройство не найдено, поиск повторяется каждые 10 с; состояние переотправляется каждые 30 с. Порт, который не ответил как WLED, больше не опрашивается, пока его не переподключат или не нажмут «Reconnect LED». Открытие порта может перезагрузить другие Arduino‑подобные платы — чтобы их не трогать, задайте `transport: "http"` или конкретный `serial_port`.
 
 Linux: для доступа к последовательному порту добавьте себя в группу `dialout` (Debian/Ubuntu/Fedora) или `uucp` (Arch) и перелогиньтесь:
 
@@ -109,7 +109,7 @@ sudo usermod -aG dialout "$USER"
 | Ключ | По умолчанию | Описание |
 |---|---|---|
 | `port` | `8787` | Порт локального сервера для хуков. Хуки плагина жёстко используют 8787: при смене порта поправьте все URL в `Copilot/com.github.copilot/hooks/hooks.json`. |
-| `transport` | `"auto"` | `auto` — первое найденное: Digispark (USB HID), WLED по USB, WLED по Wi‑Fi; `hid` — только Digispark ([ниже](#digispark-usb-hid)); `serial` — только WLED по USB; `http` — только WLED по Wi‑Fi. |
+| `transport` | `"auto"` | `auto` — первое найденное: плата USB HID (Digispark, Beetle), WLED по USB, WLED по Wi‑Fi; `hid` — только плата USB HID ([ниже](#usb-hid-digispark-beetle)); `serial` — только WLED по USB; `http` — только WLED по Wi‑Fi. |
 | `serial_port` | `""` | Порт USB (`COM5`, `/dev/ttyUSB0`, `/dev/cu.usbserial-1410`); пусто — автопоиск. |
 | `hosts` | `["copilot-led.local", "4.3.2.1"]` | Адреса WLED (имя или IP), проверяются по порядку. |
 | `brightness` | `120` | Яркость 1–255. |
@@ -173,7 +173,7 @@ sudo usermod -aG dialout "$USER"
 | `copilot-status-led [run]` | запустить приложение |
 | `copilot-status-led status` | состояние запущенного приложения (JSON: сессии, последние события, устройство) |
 | `copilot-status-led state <состояние> [--session ID]` | задать состояние вручную: `working`, `attention`, `error`, `done`, `idle` или `clear` |
-| `copilot-status-led ports` | последовательные порты (`порт<TAB>чип<TAB>описание`; порты с именем чипа опрашиваются автоматически) и платы Digispark (`путь<TAB>HID<TAB>Copilot Status LED (Digispark)`) |
+| `copilot-status-led ports` | последовательные порты (`порт<TAB>чип<TAB>описание`; порты с именем чипа опрашиваются автоматически) и платы USB HID — Digispark, Beetle (`путь<TAB>HID<TAB>Copilot Status LED`) |
 | `copilot-status-led autostart on\|off\|status` | автозапуск при входе в систему |
 
 - `state` без `--session` пишет в сессию `manual`. Она живёт как обычная сессия до своего TTL (`attention` — 12 ч), поэтому после проверки уберите её: `copilot-status-led state clear --session manual`.
@@ -218,19 +218,19 @@ curl -s --noproxy '*' -X POST http://127.0.0.1:8787/hook/userPromptSubmitted -d 
 copilot-status-led state clear --session test
 ```
 
-## Digispark (USB HID)
+## USB HID (Digispark, Beetle)
 
-Вместо WLED можно использовать Digispark ATtiny85 с прошивкой из [Device/Digispark](../Device/Digispark/README.md) — USB HID‑устройство `16c0:05df` «Copilot Status LED»; драйверы для работы не нужны.
+Вместо WLED можно использовать плату со своей прошивкой: Digispark ATtiny85 ([Device/Digispark](../Device/Digispark/README.md)) или Beetle ATmega32U4 ([Device/Beetle](../Device/Beetle/README.md)). Для приложения они одинаковы: USB HID‑устройство `16c0:05df` «Copilot Status LED» с одним протоколом; драйверы для работы не нужны.
 
-- Транспорт `hid`; в режиме `auto` Digispark проверяется первым. Найденные платы показывает `copilot-status-led ports`.
-- После подключения ~5 с работает загрузчик платы, и только потом она появляется как «Copilot Status LED».
+- Транспорт `hid`; в режиме `auto` такие платы проверяются первыми. Найденные платы показывает `copilot-status-led ports`.
+- Digispark после подключения ~5 с работает как загрузчик и только потом появляется как «Copilot Status LED»; Beetle появляется сразу.
 - Нужен Python‑пакет `hidapi`. Он ставится вместе с приложением везде, где для него есть готовые сборки; на Windows on ARM и 32‑битном ARM Linux поставьте его сам (будет собираться из исходников):
 
   ```bash
   pipx inject copilot-status-led hidapi     # или: pip install hidapi — в venv приложения
   ```
 
-- Linux: установите udev‑правило, иначе доступ к устройству будет только у root, затем переподключите Digispark:
+- Linux: установите udev‑правило, иначе доступ к устройству будет только у root, затем переподключите плату (правило одно для обеих плат):
 
   ```bash
   sudo cp Device/Digispark/99-copilot-status-led.rules /etc/udev/rules.d/
@@ -245,10 +245,10 @@ copilot-status-led state clear --session test
   - `The app is not running` — запустите приложение. Без него хуки молча ничего не делают, Copilot работает как обычно.
   - В `events` нет событий — хуки не срабатывают: проверьте, что плагин установлен и включён, а папка доверенная ([Copilot/README.md](../Copilot/README.md#проверка)).
   - События есть, но `"connected": false` в `device` — см. следующий пункт.
-- **`LED: not connected`.** Причина — в `device.error` (`copilot-status-led status`) и в `app.log`; для частых проблем с Digispark краткая подсказка видна и в меню: `LED: not connected (<подсказка>)`.
+- **`LED: not connected`.** Причина — в `device.error` (`copilot-status-led status`) и в `app.log`; для частых проблем с платами USB HID краткая подсказка видна и в меню: `LED: not connected (<подсказка>)`.
   - Wi‑Fi: открывается ли в браузере `http://copilot-led.local/` или IP платы; та же ли сеть; не мешает ли VPN. При необходимости впишите IP в `hosts`.
   - USB: виден ли порт в `copilot-status-led ports` и есть ли у него имя чипа (если нет — задайте `serial_port`). WLED должна ответить на запрос версии за ~6 с (115200 бод).
-  - Digispark (см. [выше](#digispark-usb-hid)): `install hidapi: …` (только при `"transport": "hid"`, в режиме `auto` HID без `hidapi` просто пропускается) — установите `hidapi`; `no USB permission: install the udev rule` (Linux) — udev‑правило; `firmware protocol N is not supported` — версии приложения и прошивки не совместимы, обновите отстающее.
+  - Платы USB HID (см. [выше](#usb-hid-digispark-beetle)): `install hidapi: …` (только при `"transport": "hid"`, в режиме `auto` HID без `hidapi` просто пропускается) — установите `hidapi`; `no USB permission: install the udev rule` (Linux) — udev‑правило; `firmware protocol N is not supported` — версии приложения и прошивки не совместимы, обновите отстающее.
   - После исправления — «Reconnect LED» в меню.
 - **`Cannot listen on 127.0.0.1:8787 ... Is the app already running?`** Приложение уже запущено (значок, `copilot-status-led status`) или порт занят другой программой: `lsof -iTCP:8787 -sTCP:LISTEN` (macOS/Linux), `netstat -ano | findstr :8787` (Windows).
 - **Последовательный порт занят или нет доступа.** Закройте программы, которые держат порт (Serial Monitor в Arduino IDE/PlatformIO, esptool). Linux — группа `dialout`/`uucp`, см. [первую настройку](#первая-настройка).

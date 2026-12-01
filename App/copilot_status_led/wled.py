@@ -1,4 +1,4 @@
-"""Talking to the LED device: WLED's JSON API over Wi-Fi (HTTP) or USB serial, or the Digispark USB HID board."""
+"""Talking to the LED device: WLED's JSON API over Wi-Fi (HTTP) or USB serial, or our USB HID board (Digispark or Beetle)."""
 from __future__ import annotations
 
 import contextlib
@@ -29,7 +29,7 @@ USB_UART_CHIPS = {0x1A86: "CH340", 0x10C4: "CP210x", 0x0403: "FTDI", 0x067B: "PL
 RESEND_SECONDS = 30.0
 RETRY_SECONDS = 10.0
 
-# Digispark USB HID board (Device/Digispark). V-USB's shared VID/PID, so the strings identify our firmware.
+# USB HID board (Device/Digispark, Device/Beetle). V-USB's shared VID/PID, so the strings identify our firmware.
 HID_VID, HID_PID = 0x16C0, 0x05DF
 HID_MANUFACTURER = "github.com/alekseigolikov"
 HID_PRODUCT = "Copilot Status LED"
@@ -302,10 +302,10 @@ def _open_hid(hid: Any, path: bytes) -> Any:
 
 
 class HidTransport:
-    """Digispark USB HID board: renders the effects itself from a "set look" feature report.
+    """USB HID board (Digispark or Beetle): renders the effects itself from a "set look" feature report.
 
-    The device is opened for each operation, so unplugging it, plugging it back in and the bootloader
-    (which shows up as another device for ~5 s after plug-in) need no special handling."""
+    The device is opened for each operation, so unplugging it, plugging it back in and the Digispark's
+    bootloader (which shows up as another device for ~5 s after plug-in) need no special handling."""
 
     kind = "hid"
     web_url = None
@@ -313,11 +313,11 @@ class HidTransport:
     def __init__(self, path: bytes):
         self.path = path
         self.name = _hid_path_name(path)
-        self.description = "Digispark HID"
+        self.description = "USB HID"
 
     def connect(self) -> str:
         status = self._status()
-        self.description = f"Digispark HID (fw {status['firmware']}, {status['leds']} LEDs)"
+        self.description = f"USB HID (fw {status['firmware']}, {status['leds']} LEDs)"
         return self.description
 
     def send(self, state: dict) -> None:
@@ -341,9 +341,9 @@ class HidTransport:
         data = self._call(lambda device: bytes(device.get_feature_report(0, 9)))
         status = _parse_hid_status(data)
         if status is None:
-            raise DeviceError(f"Digispark HID {self.name}: unexpected status report {data.hex(' ') or '(empty)'}")
+            raise DeviceError(f"USB HID {self.name}: unexpected status report {data.hex(' ') or '(empty)'}")
         if status["protocol"] != HID_PROTOCOL:
-            raise DeviceError(f"Digispark HID {self.name}: firmware protocol {status['protocol']} is not supported "
+            raise DeviceError(f"USB HID {self.name}: firmware protocol {status['protocol']} is not supported "
                               f"(expected {HID_PROTOCOL}); update the app or the firmware")
         return status
 
@@ -363,10 +363,10 @@ class HidTransport:
 
     def _error(self, text: str) -> DeviceError:
         if sys.platform.startswith("linux") and self._permission_denied(text):
-            return DeviceError(f"Digispark HID {self.name}: permission denied. Install the udev rule {UDEV_RULE} "
+            return DeviceError(f"USB HID {self.name}: permission denied. Install the udev rule {UDEV_RULE} "
                                "(see Device/Digispark/README.md) and plug the board in again",
                                hint="no USB permission: install the udev rule")
-        return DeviceError(f"Digispark HID {self.name}: {text}")
+        return DeviceError(f"USB HID {self.name}: {text}")
 
     def _permission_denied(self, text: str) -> bool:
         if "permission denied" in text.lower():
@@ -500,7 +500,7 @@ class DeviceWorker(threading.Thread):
                     log.debug("Skipping USB HID: %s", e)
                 self._hid_skipped = str(e)
             if mode == "hid" and not devices and not errors:
-                errors.append("no Digispark USB HID device found")
+                errors.append("no USB HID board (Digispark or Beetle) found")
             for device in devices:
                 transport = HidTransport(device["path"])
                 try:

@@ -1,4 +1,5 @@
-/* ws2812.c - WS2812B output of the Copilot Status LED (ATtiny85, PORTB).
+/* ws2812.c - WS2812B output of the Copilot Status LED (PORTB of the
+ * ATtiny85 or the ATmega32U4; the timing adapts to F_CPU).
  *
  * Adapted from light_ws2812, https://github.com/cpldcpu/light_ws2812
  * (light_ws2812_AVR/Light_WS2812/light_ws2812.c). Original header:
@@ -18,10 +19,11 @@
  *
  * Changes for this project: only the inner loop that writes the port with a
  * single-cycle "out" (light_ws2812 uses it for reduced-core AVRs; PORTB of
- * the ATtiny85 is in the I/O space, so it fits here too), "rjmp .+0" as the
- * 2-cycle nop, interrupts always disabled while sending, no reset delay
- * (the caller keeps frames far enough apart), the shifted byte is declared
- * as an in/out asm operand. The GPL text is in ../lib/usbdrv/License.txt.
+ * the ATtiny85 and of the ATmega32U4 is in the I/O space, so it fits here
+ * too), "rjmp .+0" as the 2-cycle nop, interrupts always disabled while
+ * sending, no reset delay (the caller keeps frames far enough apart), the
+ * shifted byte is declared as an in/out asm operand. Used here under the
+ * GPL v3, see LICENSE in the repository root.
  */
 #include "ws2812.h"
 

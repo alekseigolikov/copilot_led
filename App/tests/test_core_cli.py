@@ -54,7 +54,7 @@ def test_ports_lists_hid_boards(config_file, fake_hid, monkeypatch, capsys):
     fake_hid().add_board(b"/dev/hidraw3")
     assert cli.main(["--config", str(config_file), "ports"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "No serial ports found", "/dev/hidraw3\tHID\tCopilot Status LED (Digispark)"]
+        "No serial ports found", "/dev/hidraw3\tHID\tCopilot Status LED"]
     fake_hid(None)
     assert cli.main(["--config", str(config_file), "ports"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (

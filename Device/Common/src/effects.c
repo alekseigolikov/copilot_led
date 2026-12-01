@@ -3,6 +3,33 @@
 
 #define BREATHE_MIN_LEVEL   20      /* ~8 % of full brightness */
 
+/* Single status LED (fx_mono_level). Times in ms, levels are PWM duty. */
+#ifndef MONO_HEARTBEAT_MS
+#define MONO_HEARTBEAT_MS   5000    /* working: one slow breath */
+#endif
+#ifndef MONO_HEARTBEAT_PEAK
+#define MONO_HEARTBEAT_PEAK 64      /* working: looks about half as bright as 255 */
+#endif
+#ifndef MONO_ATTENTION_MS
+#define MONO_ATTENTION_MS   1000    /* attention: on, then as long off */
+#endif
+#ifndef MONO_FLASH_MS
+#define MONO_FLASH_MS       100     /* error: each of the two flashes */
+#endif
+#ifndef MONO_FLASH_GAP_MS
+#define MONO_FLASH_GAP_MS   200     /* error: dark time between the flashes */
+#endif
+#ifndef MONO_PAUSE_MS
+#define MONO_PAUSE_MS       2000    /* error: dark time after the pair */
+#endif
+#if MONO_HEARTBEAT_PEAK < 1 || MONO_HEARTBEAT_PEAK > 255
+#error "MONO_HEARTBEAT_PEAK must be 1..255"
+#endif
+#if MONO_HEARTBEAT_MS < 1 || MONO_ATTENTION_MS < 1 || MONO_FLASH_MS < 1 || \
+    MONO_FLASH_GAP_MS < 0 || MONO_PAUSE_MS < 0
+#error "MONO_*_MS times must not be negative, periods must be at least 1"
+#endif
+
 /* Spinner: level of the head and of the LEDs behind it (linear light). */
 static const uint8_t spinner_tail[] = {255, 96, 32, 8, 0};
 #define SPINNER_LEDS        (sizeof(spinner_tail) - 1)  /* head + 3 tail LEDs */
@@ -151,5 +178,36 @@ void fx_render(const look_t *look, uint32_t t_ms, uint8_t *grb, uint8_t n)
         *grb++ = px[0];
         *grb++ = px[1];
         *grb++ = px[2];
+    }
+}
+
+uint8_t fx_mono_level(const look_t *look, uint32_t t_ms)
+{
+    if (look->bri == 0 || (look->r | look->g | look->b) == 0)
+        return 0;                       /* the ring is dark too */
+
+    switch (look->effect) {
+    case FX_OFF:
+        return 0;
+    case FX_SPINNER: {                  /* heartbeat, starts dark */
+        uint16_t x = (uint16_t)(t_ms % MONO_HEARTBEAT_MS * 510ul / MONO_HEARTBEAT_MS);
+        uint8_t tri = x < 256 ? (uint8_t)x : (uint8_t)(510 - x);
+        /* smoothstep: no sudden turn at the top and the bottom; squared, so
+         * the brightness seems to change evenly */
+        uint8_t s = (uint8_t)((uint32_t)tri * tri * (765u - 2u * tri) / 65025u);
+
+        return (uint8_t)((uint32_t)s * s * MONO_HEARTBEAT_PEAK / 65025u);
+    }
+    case FX_BREATHE:                    /* starts on */
+        return t_ms % (2ul * MONO_ATTENTION_MS) < MONO_ATTENTION_MS ? 255 : 0;
+    case FX_BLINK: {                    /* flash, gap, flash, pause */
+        uint32_t p = t_ms % (2ul * MONO_FLASH_MS + MONO_FLASH_GAP_MS + MONO_PAUSE_MS);
+
+        if (p >= (uint32_t)MONO_FLASH_MS + MONO_FLASH_GAP_MS)
+            p -= (uint32_t)MONO_FLASH_MS + MONO_FLASH_GAP_MS;
+        return p < MONO_FLASH_MS ? 255 : 0;
+    }
+    default:                            /* FX_SOLID and unknown effects */
+        return look->bri;
     }
 }

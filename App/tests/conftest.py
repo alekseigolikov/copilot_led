@@ -18,7 +18,7 @@ def wait_for():
 
 
 class FakeHid:
-    """Stands in for hidapi's module: Digispark boards keyed by path that answer like the firmware.
+    """Stands in for hidapi's module: USB HID boards keyed by path that answer like the firmware.
 
     style "hidapi" works like cython-hidapi (hid.device(), lists, open errors via error()),
     "hid" like the ctypes-based "hid" package (hid.Device(path=...), bytes)."""

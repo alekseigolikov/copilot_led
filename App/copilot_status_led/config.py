@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 
 DEFAULTS: dict[str, Any] = {
     "port": DEFAULT_PORT,
-    # auto: a Digispark USB HID board if one is plugged in, else a WLED board on USB serial,
+    # auto: a USB HID board (Digispark, Beetle) if one is plugged in, else a WLED board on USB serial,
     # else Wi-Fi (hosts below). Or exactly one of "hid", "serial", "http".
     "transport": "auto",
     # e.g. "COM5" or "/dev/cu.usbserial-1410"; empty = autodetect.

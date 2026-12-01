@@ -49,13 +49,13 @@ def _api(port: int, path: str, body: dict | None = None) -> dict:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=APP_NAME,
-        description="Shows GitHub Copilot status on an LED ring (WLED or a Digispark USB HID board). "
+        description="Shows GitHub Copilot status on an LED ring (WLED or a USB HID board: Digispark or Beetle). "
                     "Without a command, runs the app.")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--config", type=Path, help=f"settings file (default: {config.config_path()})")
     parser.add_argument("--port", type=int, help="local port for Copilot hooks (default: 8787)")
     parser.add_argument("--transport", choices=config.TRANSPORTS,
-                        help="how to reach the LED device: hid = Digispark on USB, serial = WLED on USB, "
+                        help="how to reach the LED device: hid = Digispark or Beetle (USB HID), serial = WLED on USB, "
                              "http = WLED on Wi-Fi, auto = the first one found in that order (default)")
     parser.add_argument("--serial-port", help="USB serial port, e.g. COM5 or /dev/cu.usbserial-1410")
     parser.add_argument("--host", action="append", dest="hosts", metavar="HOST",
@@ -68,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     state.add_argument("state", choices=STATE_CHOICES)
     state.add_argument("--session", help="session id (default: a 'manual' session)")
     commands.add_parser("status", help="print the running app's status")
-    commands.add_parser("ports", help="list serial ports and Digispark USB HID devices")
+    commands.add_parser("ports", help="list serial ports and USB HID boards (Digispark, Beetle)")
     auto = commands.add_parser("autostart", help="start the app at login")
     auto.add_argument("action", choices=("on", "off", "status"))
     return parser
@@ -116,9 +116,9 @@ def main(argv: list[str] | None = None) -> int:
             print(e)
         else:
             for device in devices:
-                print(f"{device['name']}\tHID\t{HID_PRODUCT} (Digispark)")
+                print(f"{device['name']}\tHID\t{HID_PRODUCT}")
             if not devices:
-                print("No Digispark USB HID devices found")
+                print("No USB HID boards (Digispark, Beetle) found")
         return 0
 
     if command == "autostart":

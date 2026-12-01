@@ -1,0 +1,41 @@
+{
+  "build": {
+    "core": "arduino",
+    "extra_flags": "-DARDUINO_AVR_LEONARDO",
+    "f_cpu": "16000000L",
+    "hwids": [
+      ["0x16C0", "0x05DF"],
+      ["0x2341", "0x0036"],
+      ["0x2A03", "0x0036"],
+      ["0x2341", "0x8036"],
+      ["0x2A03", "0x8036"]
+    ],
+    "mcu": "atmega32u4",
+    "usb_product": "Copilot Status LED",
+    "variant": "leonardo"
+  },
+  "bootloader": {
+    "efuse": "0xCB",
+    "file": "caterina/Caterina-Leonardo.hex",
+    "hfuse": "0xD8",
+    "lock_bits": "0x2F",
+    "lfuse": "0xFF",
+    "unlock_bits": "0x3F"
+  },
+  "frameworks": [
+    "arduino"
+  ],
+  "name": "Beetle (ATmega32U4) as Copilot Status LED",
+  "upload": {
+    "disable_flushing": true,
+    "maximum_ram_size": 2560,
+    "maximum_size": 28672,
+    "protocol": "avr109",
+    "require_upload_port": false,
+    "speed": 57600,
+    "use_1200bps_touch": false,
+    "wait_for_upload_port": false
+  },
+  "url": "https://wiki.dfrobot.com/Beetle_SKU_DFR0282",
+  "vendor": "github.com/alekseigolikov"
+}

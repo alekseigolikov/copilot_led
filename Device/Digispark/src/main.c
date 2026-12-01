@@ -30,6 +30,16 @@
 #ifndef MAX_BRIGHTNESS
 #define MAX_BRIGHTNESS 140      /* brightness cap: 12 LEDs stay within 500 mA */
 #endif
+#ifndef STATUS_LED_PIN
+#define STATUS_LED_PIN 1        /* onboard LED: P1 (model A), P0 on model B */
+#endif
+#ifndef STATUS_LED
+#if STATUS_LED_PIN == LED_PIN
+#define STATUS_LED 0            /* the ring uses that pin */
+#else
+#define STATUS_LED 1            /* the onboard LED shows the state too */
+#endif
+#endif
 
 #if NUM_LEDS < 1 || NUM_LEDS > 60
 #error "NUM_LEDS must be 1..60"
@@ -43,6 +53,12 @@
 #if NUM_LEDS * MAX_BRIGHTNESS > 12 * 140
 #warning "NUM_LEDS * MAX_BRIGHTNESS is above 12 * 140: white may draw more than 500 mA from USB"
 #endif
+#if STATUS_LED && STATUS_LED_PIN != 0 && STATUS_LED_PIN != 1
+#error "STATUS_LED_PIN must be 0 or 1 (the Timer0 PWM pins)"
+#endif
+#if STATUS_LED && STATUS_LED_PIN == LED_PIN
+#error "STATUS_LED_PIN must differ from LED_PIN, or build with -DSTATUS_LED=0"
+#endif
 
 /* --------------------------------- Timing --------------------------------- */
 
@@ -54,6 +70,7 @@
 #define FRAME_SYNCED_MS         12      /* min. frame interval, synced to polls */
 #define FRAME_FREE_MS           20      /* frame interval, not synced (50 fps) */
 #define FRAME_STATIC_MS         1000    /* refresh of off/solid */
+#define STATUS_LED_MS           10      /* update interval of the status LED */
 
 /* Power-on self-test: one dim white spinner revolution (~1 s). */
 #define SELFTEST_BRIGHTNESS     32
@@ -250,6 +267,31 @@ void usbHadReset(void)
 
 /* ---------------------------------- Main ---------------------------------- */
 
+#if STATUS_LED
+/* Status LED on OC0A (PB0) or OC0B (PB1): Timer0 phase-correct PWM at
+ * 16.5 MHz / 8 / 510 = 4 kHz, where 0 is steady off and 255 steady on. The
+ * timer drives the pin, so ws2812_send() writing PORTB doesn't disturb it. */
+static void statusLedInit(void)
+{
+    DDRB |= 1 << STATUS_LED_PIN;
+#if STATUS_LED_PIN == 0
+    TCCR0A = (1 << COM0A1) | (1 << WGM00);
+#else
+    TCCR0A = (1 << COM0B1) | (1 << WGM00);
+#endif
+    TCCR0B = 1 << CS01;
+}
+
+static void statusLedSet(uint8_t level)
+{
+#if STATUS_LED_PIN == 0
+    OCR0A = level;
+#else
+    OCR0B = level;
+#endif
+}
+#endif
+
 static void sendFrame(void)
 {
     fx_render(&shown, now - lookStart, leds, NUM_LEDS);
@@ -264,6 +306,9 @@ int main(void)
     uint8_t report[FX_REPORT_SIZE];
     uint8_t tcnt, armed = 0, polled;
     uint32_t lastPoll = (uint32_t)0 - 1000, lastFrame = 0;
+#if STATUS_LED
+    uint32_t lastStatus = 0;
+#endif
     uint16_t i;
 
     MCUSR = 0;
@@ -271,6 +316,9 @@ int main(void)
     TCCR1 = (1 << CS13) | (1 << CS12) | (1 << CS11) | (1 << CS10); /* CK/16384 */
 
     ws2812_init(LED_PIN);
+#if STATUS_LED
+    statusLedInit();
+#endif
     _delay_us(300);
     sendFrame();                    /* LEDs off (shown starts as "off") */
 
@@ -317,6 +365,14 @@ int main(void)
             usbSetInterrupt(report, sizeof(report));
             armed = 1;
         }
+
+#if STATUS_LED
+        /* No interrupts are disabled here, so also while the ring is quiet. */
+        if (now - lastStatus >= STATUS_LED_MS) {
+            lastStatus = now;
+            statusLedSet(fx_mono_level(&shown, now - lookStart));
+        }
+#endif
 
         if (isQuiet())
             continue;

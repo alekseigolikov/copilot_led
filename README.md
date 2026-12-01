@@ -14,8 +14,8 @@ Copilot CLI или приложение GitHub Copilot
 приложение в трее (App/): состояние каждой сессии → самое срочное → цвет и эффект
   │
   ├─ Wi-Fi, HTTP ──┐
-  ├─ USB, serial ──┴─► ESP8266 + WLED ──────┐
-  └─ USB HID ────────► Digispark ATtiny85 ──┴─► кольцо 12 × WS2812B
+  ├─ USB, serial ──┴─► ESP8266 + WLED ────────┐
+  └─ USB HID ────────► Digispark или Beetle ──┴─► кольцо 12 × WS2812B
 ```
 
 - Всё локально: хуки обращаются только к `127.0.0.1`, на устройство уходят только цвет и эффект.
@@ -37,6 +37,7 @@ Copilot CLI или приложение GitHub Copilot
 |---|---|---|
 | `Device/` | Устройство: ESP8266 (Wemos D1 mini, NodeMCU) с прошивкой [WLED](https://kno.wled.ge/) и кольцо; подключается по Wi‑Fi или USB. Исходники WLED v16.0.1 — подмодуль `Device/WLED`. | [Device/README.md](Device/README.md) |
 | `Device/Digispark/` | Альтернатива без Wi‑Fi: Digispark ATtiny85 со своей прошивкой, USB HID без драйверов. | [Device/Digispark/README.md](Device/Digispark/README.md) |
+| `Device/Beetle/` | То же на Beetle ATmega32U4 с аппаратным USB: для приложения — то же устройство. Общий код обеих прошивок — `Device/Common/`. | [Device/Beetle/README.md](Device/Beetle/README.md) |
 | `App/` | Приложение в трее на Python для Windows, macOS и Linux: принимает события хуков и управляет устройством. | [App/README.md](App/README.md) |
 | `Copilot/` | Плагин для Copilot CLI и приложения GitHub Copilot: хуки событий. Репозиторий — маркетплейс плагинов (`.github/plugin/marketplace.json`). | [Copilot/README.md](Copilot/README.md) |
 
@@ -51,7 +52,7 @@ cd copilot_status_led
 
 Подмодуль `Device/WLED` нужен только для сборки своей прошивки WLED. Если клонировали без него: `git submodule update --init --recursive`.
 
-1. **Устройство.** ESP8266 + WLED — [Device/README.md](Device/README.md), Digispark — [Device/Digispark/README.md](Device/Digispark/README.md).
+1. **Устройство.** ESP8266 + WLED — [Device/README.md](Device/README.md), Digispark — [Device/Digispark/README.md](Device/Digispark/README.md), Beetle — [Device/Beetle/README.md](Device/Beetle/README.md).
 2. **Приложение.**
 
    ```bash
@@ -81,7 +82,7 @@ cd copilot_status_led
 | Хуки в Windows (PowerShell) | Проверены только в PowerShell 7 на Linux. |
 | Приложение GitHub Copilot | Не проверено. |
 | ESP8266 + WLED | Стандартная настройка WLED; с этим проектом на реальном железе не проверялось. |
-| Digispark | Прошивка и USB HID на реальном железе пока не проверялись. |
+| Digispark, Beetle | Прошивки и USB HID на реальном железе пока не проверялись. |
 
 ## Лицензия
 
@@ -89,4 +90,5 @@ cd copilot_status_led
 
 - WLED (подмодуль `Device/WLED`, отдельный репозиторий) — EUPL v1.2 или более поздняя ([LICENSE](https://github.com/wled/WLED/blob/v16.0.1/LICENSE));
 - V-USB (USB‑стек прошивки Digispark, `Device/Digispark/lib/usbdrv`) — GNU GPL v2 или v3, здесь используется по v3;
-- light_ws2812 (основа `Device/Digispark/src/ws2812.c`) — GNU GPL v2 или более поздняя.
+- light_ws2812 (основа `Device/Common/src/ws2812.c`) — GNU GPL v2 или более поздняя;
+- ядро Arduino (с ним собирается прошивка Beetle, PlatformIO скачивает его при сборке) — GNU LGPL v2.1 или более поздняя.

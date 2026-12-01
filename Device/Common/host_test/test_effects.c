@@ -326,6 +326,85 @@ static void test_sizes(void)
         CHECK(visited[k]);
 }
 
+/* Single status LED: one pattern per effect, see effects.h. */
+static void test_mono(void)
+{
+    static const struct { uint16_t t; uint8_t level; } error_pattern[] = {
+        {0, 255}, {99, 255}, {100, 0}, {299, 0}, {300, 255}, {399, 255},
+        {400, 0}, {2399, 0}, {2400, 255}, {2700, 255}, {2800, 0}
+    };
+    const uint32_t times[] = {0, 1, 999, 0x7fffffffu, 0x80000000u, 0xfffffffeu, 0xffffffffu};
+    look_t look;
+    unsigned lit = 0;
+    uint8_t prev = 0, peak = 0;
+
+    for (uint8_t e = 0; e <= 6; e++)        /* black or brightness 0: dark */
+        for (uint32_t t = 0; t < 6000; t += 7) {
+            look = make_look(e, 0, 0, 0, 255, 128);
+            CHECK(fx_mono_level(&look, t) == 0);
+            look = make_look(e, 255, 255, 255, 0, 128);
+            CHECK(fx_mono_level(&look, t) == 0);
+        }
+    look = make_look(FX_OFF, 255, 255, 255, 255, 128);
+    CHECK(fx_mono_level(&look, 0) == 0 && fx_mono_level(&look, 1234) == 0);
+
+    /* solid (done, dim idle): steady at the look's brightness */
+    look = make_look(FX_SOLID, 0, 255, 40, 120, 128);
+    CHECK(fx_mono_level(&look, 0) == 120 && fx_mono_level(&look, 98765) == 120);
+    look = make_look(FX_SOLID, 20, 20, 40, 10, 128);
+    CHECK(fx_mono_level(&look, 0) == 10);
+
+    /* attention: 1 s on, 1 s off at full brightness, whatever speed and
+     * brightness the ring uses */
+    look = make_look(FX_BREATHE, 255, 100, 0, 1, 0);
+    CHECK(fx_mono_level(&look, 0) == 255 && fx_mono_level(&look, 999) == 255);
+    CHECK(fx_mono_level(&look, 1000) == 0 && fx_mono_level(&look, 1999) == 0);
+    CHECK(fx_mono_level(&look, 2000) == 255);
+    look.speed = 255;
+    look.bri = 140;
+    CHECK(fx_mono_level(&look, 1500) == 0 && fx_mono_level(&look, 2500) == 255);
+
+    /* error: two 100 ms flashes 200 ms apart, then 2 s dark */
+    look = make_look(FX_BLINK, 255, 0, 0, 120, 200);
+    for (unsigned i = 0; i < sizeof(error_pattern) / sizeof(error_pattern[0]); i++)
+        CHECK(fx_mono_level(&look, error_pattern[i].t) == error_pattern[i].level);
+    for (uint32_t t = 0; t < 2400; t++)
+        lit += fx_mono_level(&look, t) != 0;
+    CHECK(lit == 200);
+
+    /* working: a 5 s breath from dark up to 64 (~half as bright) and back,
+     * without jumps */
+    look = make_look(FX_SPINNER, 0, 80, 255, 120, 160);
+    for (uint32_t t = 0; t <= 5000; t += 10) {
+        uint8_t level = fx_mono_level(&look, t);
+
+        CHECK(level <= 64);
+        CHECK(level == fx_mono_level(&look, t + 5000));
+        CHECK(abs(level - prev) <= 2);
+        CHECK(t <= 2500 ? level >= prev : level <= prev);
+        if (level > peak)
+            peak = level;
+        prev = level;
+    }
+    CHECK(fx_mono_level(&look, 0) == 0 && fx_mono_level(&look, 2500) == 64 && peak == 64);
+
+    for (uint8_t e = 0; e <= 6; e++)        /* time extremes */
+        for (unsigned i = 0; i < sizeof(times) / sizeof(times[0]); i++) {
+            uint8_t level;
+
+            look = make_look(e, 1, 2, 3, 140, 255);
+            level = fx_mono_level(&look, times[i]);
+            if (e == FX_OFF)
+                CHECK(level == 0);
+            else if (e == FX_SPINNER)
+                CHECK(level <= 64);
+            else if (e == FX_SOLID || e > FX_SPINNER)
+                CHECK(level == 140);
+            else
+                CHECK(level == 0 || level == 255);
+        }
+}
+
 int main(void)
 {
     test_off();
@@ -338,6 +417,7 @@ int main(void)
     test_extremes();
     test_timer_wrap();
     test_sizes();
+    test_mono();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

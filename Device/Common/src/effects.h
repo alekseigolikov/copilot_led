@@ -8,6 +8,10 @@
 
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define FX_PROTOCOL_VERSION 1
 #define FX_FIRMWARE_MAJOR   0
 #define FX_FIRMWARE_MINOR   1
@@ -50,5 +54,21 @@ void fx_status_report(uint8_t *report, const look_t *look, uint8_t num_leds);
 /* Renders the look at t_ms milliseconds after it was set into grb[3 * n].
  * Any t_ms is valid; the animations simply repeat. */
 void fx_render(const look_t *look, uint32_t t_ms, uint8_t *grb, uint8_t n);
+
+/* Level 0..255 (PWM duty) of a single one-colour status LED, such as the
+ * onboard LED, for the look at t_ms milliseconds after it was set. It can't
+ * show colours, so every effect has its own pattern:
+ *   spinner (working):   slow breathing up to ~half brightness (heartbeat)
+ *   breathe (attention): 1 s on, 1 s off at full brightness
+ *   blink (error):       two short flashes at full brightness, 2 s pause
+ *   solid (done, idle):  steady at the look's brightness
+ *   off, black colour:   off
+ * The timings are the MONO_* defines at the top of effects.c; override them
+ * with -D build flags. */
+uint8_t fx_mono_level(const look_t *look, uint32_t t_ms);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
