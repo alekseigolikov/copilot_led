@@ -7,7 +7,7 @@ import logging
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from .looks import LABELS, PRIORITY, STATES
@@ -15,6 +15,11 @@ from .looks import LABELS, PRIORITY, STATES
 log = logging.getLogger(__name__)
 
 ASK_TOOLS = {"ask_user", "askuserquestion"}
+# Tools that run a subagent. While a call is in flight, the agent that made it waits for the subagent
+# (in background mode Copilot CLI's task tool returns at once).
+SUBAGENT_TOOLS = {"task"}
+PROMPT_EVENTS = ("userpromptsubmitted", "userpromptsubmit")
+STOP_EVENTS = ("agentstop", "stop")
 ATTENTION_NOTIFICATIONS = {
     "permission_prompt": "Copilot needs your permission",
     "elicitation_dialog": "Copilot needs your input",
@@ -30,10 +35,11 @@ ERROR_CONTEXTS = {
 # nothing else; anything else (prompts, tool arguments and results, messages) is dropped on arrival.
 PAYLOAD_FIELDS = frozenset({
     "hook_event_name", "hookEventName", "sessionId", "session_id", "timestamp", "cwd", "toolName", "tool_name",
-    "agentId", "agent_id", "notification_type", "notificationType", "reason", "recoverable", "errorContext",
-    "error_context",
+    "agentId", "agent_id", "parentAgentId", "parent_agent_id", "notification_type", "notificationType", "reason",
+    "recoverable", "errorContext", "error_context",
 })
 TOOL_EVENTS = ("pretooluse", "posttooluse", "posttoolusefailure")
+MAX_AGENT_DEPTH = 32  # subagents of subagents followed up to their main agent
 DEFAULT_SESSION = "default"
 MANUAL_SESSION = "manual"
 DEFAULT_TTL_MINUTES = {"done": 20, "error": 30, "working": 60, "attention": 720, "session": 720}
@@ -90,21 +96,50 @@ def _agent(payload: dict) -> str:
     return _text(payload.get("agentId") or payload.get("agent_id"), 100)
 
 
+def _parent(payload: dict) -> str:
+    """The agent that started the subagent an event comes from (Copilot CLI)."""
+    return _text(payload.get("parentAgentId") or payload.get("parent_agent_id"), 100)
+
+
+@dataclass
+class Agent:
+    """A session's main agent (key "") or one of its subagents."""
+    running: bool = False  # subagents only; the main agent's state is Session.main
+    last_ts: float = 0.0  # event timestamp of its last applied event; its older events are stale
+    # Subagent calls in flight: while above 0 the agent waits for a subagent. It dips below 0 when a call's end
+    # arrives before its start, and starts over with each turn.
+    tasks: int = 0
+    inline: bool = False  # its events carry the main agent's session id (VS Code, Claude)
+
+
+@dataclass
+class Wait:
+    """Something waits for you since `ts`: an answer to a question (`ask`), or a permission or input prompt."""
+    ts: float
+    detail: str
+    # The agents that may be the one waiting; each drops out with its next event. None: any event ends the wait.
+    agents: set[str] | None
+    ask: bool = False
+
+
 @dataclass
 class Session:
+    """A main agent and its subagents."""
     id: str
-    state: str = "idle"
+    state: str = "idle"  # shown state, derived from main, agents and waits
     cwd: str = ""
     detail: str = ""
     seen: float = 0.0  # clock time of the last event; TTLs count from here
     changed: float = 0.0  # clock time of the last state change
-    last_ts: float = 0.0  # event timestamp of the last applied event; older events are stale
+    last_ts: float = 0.0  # event timestamp of the newest applied event; an ended session ignores older ones
     ended: bool = False
-    pending_error: str | None = None  # recoverable error waiting for ERROR_GRACE_SECONDS
+    main: str = "idle"  # the main agent's state: idle, working, done or error
+    main_detail: str = ""
+    tool: str = ""  # the last tool any agent used
+    pending_error: str | None = None  # the main agent's recoverable error waiting for ERROR_GRACE_SECONDS
     pending_since: float = 0.0
-    # What the attention state waits for: an answer to ask_user, or (False) a permission/input prompt.
-    attention_ask: bool = False
-    attention_agent: str = ""  # the (sub)agent that asked; "" for the main agent
+    agents: dict[str, Agent] = field(default_factory=dict)
+    waits: list[Wait] = field(default_factory=list)
 
 
 def transition(name: str, payload: dict) -> tuple[str, str] | None:
@@ -112,7 +147,7 @@ def transition(name: str, payload: dict) -> tuple[str, str] | None:
     ("pending-error", detail) or None."""
     if name == "sessionstart":
         return "start", ""
-    if name in ("userpromptsubmitted", "userpromptsubmit"):
+    if name in PROMPT_EVENTS:
         return "working", ""
     if name in TOOL_EVENTS:
         tool = _tool(payload)
@@ -124,7 +159,7 @@ def transition(name: str, payload: dict) -> tuple[str, str] | None:
         if kind in ATTENTION_NOTIFICATIONS:
             return "attention", ATTENTION_NOTIFICATIONS[kind]
         return None
-    if name in ("agentstop", "stop"):
+    if name in STOP_EVENTS:
         return "done", ""
     if name == "erroroccurred":
         detail = ERROR_CONTEXTS.get(payload.get("errorContext") or payload.get("error_context"), "Error")
@@ -135,7 +170,12 @@ def transition(name: str, payload: dict) -> tuple[str, str] | None:
 
 
 class Tracker:
-    """Thread-safe store of Copilot sessions; the overall state is the most urgent session state."""
+    """Thread-safe store of Copilot sessions; the overall state is the most urgent session state.
+
+    A session is a main agent with its subagents. Copilot CLI sends a subagent's events under the subagent's
+    own id, with the id of the agent that started it (parentAgentId); VS Code and Claude under the main agent's
+    session id, with the subagent's id (agent_id).
+    """
 
     def __init__(self, ttl_minutes: dict | None = None, clock: Callable[[], float] = time.time):
         self._lock = threading.RLock()
@@ -143,6 +183,8 @@ class Tracker:
         self._sessions: dict[str, Session] = {}
         # Ended sessions: id -> (end event timestamp, clock time). Blocks late events from reviving them.
         self._tombstones: dict[str, tuple[float, float]] = {}
+        # Subagent id -> the agent that started it: another subagent, or a main agent (its session id).
+        self._parents: dict[str, str] = {}
         self._events: collections.deque = collections.deque(maxlen=50)
         self._listeners: list[Callable[[], None]] = []
         self._ttl: dict[str, float] = {}
@@ -178,90 +220,223 @@ class Tracker:
         ts = event_time(payload.get("timestamp"), now)
         with self._lock:
             before = self._signature()
-            result = self._apply(name, sid, ts, now, payload)
-            self._events.append({"time": now, "session": sid, "event": str(raw_name), "result": result})
+            root, agent, result = self._apply(name, sid, ts, now, payload)
+            self._events.append({"time": now, "session": root, "agent": agent, "event": str(raw_name),
+                                 "result": result})
             changed = self._signature() != before
         if changed:
             self._notify()
         return changed
 
-    def _apply(self, name: str, sid: str, ts: float, now: float, payload: dict) -> str:
+    def _apply(self, name: str, sid: str, ts: float, now: float, payload: dict) -> tuple[str, str, str]:
+        """Apply an event; returns its session, its agent in the session and what it did."""
         action = transition(name, payload)
         if action is None:
-            return "ignored"
+            return sid, "", "ignored"
         kind, detail = action
-        session = self._sessions.get(sid)
-        if session is not None and (ts < session.last_ts or (session.ended and ts <= session.last_ts)):
-            return "stale"
-        tomb = self._tombstones.get(sid)
+        root, agent, inline = self._route(sid, payload)
+        session = self._sessions.get(root)
+        # Copilot CLI's notifications don't say which agent waits: the main agent or any of its subagents.
+        anonymous = name == "notification" and not agent
+        if session is not None:
+            known = session.agents.get(agent)
+            if (session.ended and ts <= session.last_ts) or (
+                    not session.ended and not anonymous and known is not None and ts < known.last_ts):
+                return root, agent, "stale"
+        tomb = self._tombstones.get(root)
         if session is None and tomb is not None and ts <= tomb[0]:
-            return "stale"
-
-        if kind == "end":
-            self._tombstones[sid] = (ts, now)
-            if session is None:
-                if detail not in ("error", "timeout"):
-                    return "ended"
-                # E.g. the app was restarted during the session: a failed end still shows.
-                cwd = payload.get("cwd")
-                session = self._sessions[sid] = Session(id=sid, changed=now, cwd=cwd if isinstance(cwd, str) else "")
-            session.pending_error = None
-            if detail in ("error", "timeout"):
-                self._set(session, "error", f"Session ended: {detail}", now)
-            elif detail == "complete":
-                self._set(session, "done", session.detail if session.state == "done" else "", now)
-            else:
-                del self._sessions[sid]
-                return "removed"
-            session.ended = True
-            session.seen, session.last_ts = now, ts
-            return session.state
+            return root, agent, "stale"
+        if kind == "end" and not agent:
+            return root, agent, self._end(session, root, ts, now, detail, payload)
 
         if session is None or session.ended:
-            session = Session(id=sid, changed=now)
-            self._sessions[sid] = session
-            self._tombstones.pop(sid, None)
+            session = Session(id=root, changed=now)
+            self._sessions[root] = session
+            self._tombstones.pop(root, None)
         result = None
+        if anonymous:
+            wait = self._anonymous_wait(session, ts, detail)
+            if wait is None:
+                return root, agent, "stale"  # all the agents that may have asked have moved on
+            session.waits.append(wait)
+        else:
+            result = self._agent_event(session, agent, inline, name, kind, detail, ts, now, payload)
+        cwd = payload.get("cwd")
+        if isinstance(cwd, str) and cwd:
+            session.cwd = cwd
+        session.seen, session.last_ts = now, max(ts, session.last_ts)
+        self._refresh(session, now)
+        if session.agents and "" not in session.agents and session.main == "idle" and not session.waits and not any(
+                a.running for a in session.agents.values()):
+            # Only subagents were seen (e.g. from a plugin that doesn't send parentAgentId) and they all stopped.
+            del self._sessions[root]
+            self._tombstones[root] = (session.last_ts, now)
+            return root, agent, "removed"
+        return root, agent, result or session.state
+
+    def _route(self, sid: str, payload: dict) -> tuple[str, str, bool]:
+        """The session of an event (its main agent's id), the agent within the session ("" for the main agent),
+        and whether the agent's events carry the session's id."""
+        agent, parent = _agent(payload), _parent(payload)
+        inline = bool(agent) and agent != sid
+        if inline and not parent:
+            parent = sid
+        if agent and parent and parent != agent:
+            self._parents[agent] = parent
+        node = agent or sid
+        root = self._root(node)
+        # A subagent whose parent is unknown (a plugin that doesn't send parentAgentId) gets a session of its own.
+        return root, (node if node != root else agent), inline
+
+    def _root(self, agent: str) -> str:
+        for _ in range(MAX_AGENT_DEPTH):
+            parent = self._parents.get(agent)
+            if parent is None:
+                break
+            agent = parent
+        return agent
+
+    def _end(self, session: Session | None, sid: str, ts: float, now: float, reason: str, payload: dict) -> str:
+        """The main agent's session ended: done, failed or gone, whatever its agents were doing."""
+        self._tombstones[sid] = (ts, now)
+        failed = reason in ("error", "timeout")
+        if session is None:
+            if not failed:
+                return "ended"
+            # E.g. the app was restarted during the session: a failed end still shows.
+            cwd = payload.get("cwd")
+            session = Session(id=sid, changed=now, cwd=cwd if isinstance(cwd, str) else "")
+            self._sessions[sid] = session
+        if not failed and reason != "complete":
+            del self._sessions[sid]
+            return "removed"
+        self._reset(session)
+        if failed:
+            session.main, session.main_detail = "error", f"Session ended: {reason}"
+        else:
+            session.main, session.main_detail = "done", session.main_detail if session.main == "done" else ""
+        session.ended = True
+        session.seen, session.last_ts = now, max(ts, session.last_ts)
+        self._refresh(session, now)
+        return session.state
+
+    def _agent_event(self, session: Session, key: str, inline: bool, name: str, kind: str, detail: str,
+                     ts: float, now: float, payload: dict) -> str | None:
+        """Apply an event of the main agent (key "") or a subagent."""
+        agent = session.agents.setdefault(key, Agent(inline=inline))
+        tool = _tool(payload)
+        prompt = name in PROMPT_EVENTS
+        if prompt and not key:
+            self._new_prompt(session, agent)
+        self._moved_on(session, key, ts, name, tool)
+        if name in TOOL_EVENTS:
+            session.tool = tool or session.tool
+            if tool.lower() in SUBAGENT_TOOLS:
+                agent.tasks += 1 if name == "pretooluse" else -1
+        if kind == "attention":  # a question, or a prompt that names its agent; the agent itself runs on
+            session.waits.append(Wait(ts, detail, {key}, ask=name == "pretooluse"))
+            kind = "working"
+        agent.last_ts = max(agent.last_ts, ts)
+        if key:
+            if kind in ("done", "error", "pending-error", "end"):
+                # A subagent's error is for the agent that started it to handle (Copilot CLI sends nothing more
+                # for that subagent, and the main agent goes on): it never turns the session red.
+                agent.running, agent.tasks = False, 0
+            elif kind != "start":
+                agent.running = True
+                if prompt:
+                    agent.tasks = 0
+            return None
         if kind == "pending-error":
             # Retries don't restart the grace period: an error that keeps repeating turns red.
             if session.pending_error is None:
                 session.pending_since = now
             session.pending_error = detail
-            result = "error-pending"
-        else:
-            session.pending_error = None
-            if kind == "start":
-                pass
-            elif self._keeps_attention(session, name, kind, payload):
-                result = "attention-kept"
+            return "error-pending"
+        session.pending_error = None
+        if kind == "start":
+            return None
+        if prompt:
+            session.tool = ""
+        if kind in ("done", "error"):
+            # VS Code and Claude subagents end with the main agent's turn. A turn that ends while the main agent
+            # waits for a subagent was cancelled, and so were its subagents.
+            cancelled = agent.tasks > 0
+            for other in session.agents.values():
+                if other.inline or other is agent or cancelled:
+                    other.running, other.tasks = False, 0
+        session.main, session.main_detail = kind, detail if kind == "error" else ""
+        return None
+
+    @staticmethod
+    def _new_prompt(session: Session, main: Agent) -> None:
+        """Your new prompt: what waited for you was answered or cancelled, and so were the subagents that waited.
+        Copilot CLI sends no event when you cancel (Esc) a prompt or a turn, and the subagents it cancels stop
+        silently. If the last turn ended inside a subagent call, all subagents count as stopped until their next
+        event."""
+        waited = set().union(*(wait.agents or set() for wait in session.waits))
+        for key, agent in session.agents.items():
+            if key and (key in waited or main.tasks > 0):
+                agent.running, agent.tasks = False, 0
+        session.waits.clear()
+        main.tasks = 0
+
+    @staticmethod
+    def _moved_on(session: Session, key: str, ts: float, name: str, tool: str) -> None:
+        """Drop the waits that this event of agent `key` shows to be over. An agent that asked for a permission
+        or input sends its next event only after it got it; a question waits for its answer (or the turn's end)."""
+        answer = name in ("posttooluse", "posttoolusefailure") and tool.lower() in ASK_TOOLS
+        turn = name in PROMPT_EVENTS or name in STOP_EVENTS or name in ("erroroccurred", "sessionend")
+        waits = []
+        for wait in session.waits:
+            if wait.ask:
+                over = wait.agents is not None and key in wait.agents and ts >= wait.ts and (answer or turn)
+            elif wait.agents is None:
+                over = ts > wait.ts
             else:
-                self._set(session, kind, detail, now)
-                if kind == "attention" and (name == "pretooluse" or not session.attention_ask):
-                    session.attention_ask, session.attention_agent = name == "pretooluse", _agent(payload)
-        cwd = payload.get("cwd")
-        if isinstance(cwd, str) and cwd:
-            session.cwd = cwd
-        session.seen, session.last_ts = now, max(ts, session.last_ts)
-        return result or session.state
+                if ts > wait.ts:
+                    wait.agents.discard(key)
+                over = not wait.agents
+            if not over:
+                waits.append(wait)
+        session.waits = waits
 
     @staticmethod
-    def _keeps_attention(session: Session, name: str, kind: str, payload: dict) -> bool:
-        """Whether a tool event comes from a parallel tool call or a subagent rather than the user's answer."""
-        if session.state != "attention" or name not in TOOL_EVENTS or kind == "attention":
-            return False
-        if _agent(payload) != session.attention_agent:
-            return True
-        if not session.attention_ask:
-            return False  # the next tool event of the agent that needed a permission or input
-        return name == "pretooluse" or _tool(payload).lower() not in ASK_TOOLS
+    def _anonymous_wait(session: Session, ts: float, detail: str) -> Wait | None:
+        """A prompt that doesn't say who asked. Any running agent that isn't waiting for a subagent may have;
+        None if all of them already sent a newer event (the prompt arrived late)."""
+        candidates = [key for key, agent in session.agents.items()
+                      if (agent.running if key else session.main == "working") and agent.tasks <= 0]
+        if candidates:
+            agents = {key for key in candidates if session.agents[key].last_ts <= ts}
+            return Wait(ts, detail, agents) if agents else None
+        if any(agent.last_ts > ts for agent in session.agents.values()):
+            return None
+        return Wait(ts, detail, None)
 
     @staticmethod
-    def _set(session: Session, state: str, detail: str, now: float) -> None:
+    def _reset(session: Session) -> None:
+        """Forget what the session's agents were doing and waiting for."""
+        session.waits.clear()
+        session.pending_error = None
+        for agent in session.agents.values():
+            agent.running, agent.tasks = False, 0
+
+    @staticmethod
+    def _refresh(session: Session, now: float) -> None:
+        """Derive the shown state: waiting for you, the main agent's error, any agent working, or the main
+        agent's state."""
+        if session.waits:
+            state, detail = "attention", session.waits[-1].detail
+        elif session.main == "error":
+            state, detail = "error", session.main_detail
+        elif session.main == "working" or any(agent.running for agent in session.agents.values()):
+            state, detail = "working", session.tool or session.main_detail
+        else:
+            state, detail = session.main, session.main_detail
         if session.state != state:
             session.changed = now
         session.state, session.detail = state, detail
-        if state != "attention":
-            session.attention_ask, session.attention_agent = False, ""
 
     # Manual control and housekeeping -----------------------------------------------------------
 
@@ -283,10 +458,17 @@ class Tracker:
                 if current is None or current.ended:
                     current = Session(id=sid, changed=now)
                     self._sessions[sid] = current
-                self._set(current, state, "set manually", now)
-                current.pending_error = None
+                self._reset(current)
+                current.tool = ""
+                if state == "attention":
+                    current.waits.append(Wait(now, "set manually", None))  # until the session's next event
+                else:
+                    current.main, current.main_detail = state, "set manually"
+                for agent in current.agents.values():
+                    agent.last_ts = max(now, agent.last_ts)
                 current.seen, current.last_ts = now, max(now, current.last_ts)
-            self._events.append({"time": now, "session": session or "*", "event": f"manual:{state}",
+                self._refresh(current, now)
+            self._events.append({"time": now, "session": session or "*", "agent": "", "event": f"manual:{state}",
                                  "result": state})
             changed = self._signature() != before
         if changed:
@@ -301,8 +483,9 @@ class Tracker:
             session_ttl = self._ttl["session"]
             for sid, session in list(self._sessions.items()):
                 if session.pending_error is not None and now - session.pending_since >= ERROR_GRACE_SECONDS:
-                    self._set(session, "error", session.pending_error, now)
+                    session.main, session.main_detail = "error", session.pending_error
                     session.pending_error = None
+                    self._refresh(session, now)
                 quiet = now - session.seen
                 if quiet > session_ttl:
                     del self._sessions[sid]
@@ -310,10 +493,15 @@ class Tracker:
                     if session.ended:
                         del self._sessions[sid]
                     else:
-                        self._set(session, "idle", "", now)
+                        self._reset(session)
+                        session.main, session.main_detail = "idle", ""
+                        self._refresh(session, now)
             for sid, (_, ended_at) in list(self._tombstones.items()):
                 if now - ended_at > session_ttl:
                     del self._tombstones[sid]
+            live = self._sessions.keys() | self._tombstones.keys()
+            for agent in [agent for agent in self._parents if self._root(agent) not in live]:
+                del self._parents[agent]
             changed = self._signature() != before
         if changed:
             self._notify()

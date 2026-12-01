@@ -21,6 +21,7 @@ PAYLOAD = {
     "cwd": "C:\\git\\проект \"q\"",
     "toolName": "ask_user",
     "agentId": "agent-1",
+    "parentAgentId": "s1",
     "prompt": "secret \"reason\": \"secret\" {[",
     "toolResult": {"resultType": "success", "textResultForLlm": "secret \\ \"cwd\": \"/secret\"} ]"},
     "error": {"message": "secret", "name": "Error"},
@@ -31,8 +32,8 @@ PAYLOAD = {
     "message": "secret",
     "reason": {"secret": "secret"},
 }
-FORWARDED = {key: PAYLOAD[key] for key in ("sessionId", "timestamp", "cwd", "toolName", "agentId", "errorContext",
-                                           "recoverable", "notification_type")}
+FORWARDED = {key: PAYLOAD[key] for key in ("sessionId", "timestamp", "cwd", "toolName", "agentId", "parentAgentId",
+                                           "errorContext", "recoverable", "notification_type")}
 
 
 def hook_entries():

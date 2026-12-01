@@ -29,6 +29,12 @@ def send(tracker, clock, event, sid="s1", at=0.0, **fields):
     return tracker.handle(event, payload)
 
 
+def sub(tracker, clock, event, agent, parent="s1", at=0.0, **fields):
+    """A Copilot CLI subagent's event: under its own id, with the id of the agent that started it."""
+    return send(tracker, clock, event, sid=agent, at=at, agentId=agent, agentType="task", parentAgentId=parent,
+                **fields)
+
+
 def states(tracker):
     return {s["id"]: s["state"] for s in tracker.snapshot()["sessions"]}
 
@@ -83,6 +89,127 @@ def test_permission_prompt_waits_for_its_agent(tracker, clock):
     assert tracker.overall() == "attention"
     send(tracker, clock, "postToolUseFailure", at=6, toolName="bash", agent_id="sub-1")
     assert tracker.overall() == "working"
+
+
+def test_subagents_belong_to_the_main_agents_session(tracker, clock):
+    # Permission prompts come under the main agent's id without saying which agent asked.
+    send(tracker, clock, "userPromptSubmitted")
+    send(tracker, clock, "preToolUse", at=1, toolName="task")
+    sub(tracker, clock, "userPromptSubmitted", "a", at=2)
+    sub(tracker, clock, "preToolUse", "a", at=3, toolName="task")
+    sub(tracker, clock, "userPromptSubmitted", "b", parent="a", at=4)
+    send(tracker, clock, "notification", at=5, notification_type="permission_prompt")
+    assert states(tracker) == {"s1": "attention"}
+    sub(tracker, clock, "postToolUse", "b", parent="a", at=6, toolName="bash")  # the agents above b wait for it
+    assert states(tracker) == {"s1": "working"}
+    sub(tracker, clock, "agentStop", "b", parent="a", at=7)
+    sub(tracker, clock, "postToolUse", "a", at=8, toolName="task")
+    sub(tracker, clock, "agentStop", "a", at=9)
+    assert states(tracker) == {"s1": "working"}
+    send(tracker, clock, "postToolUse", at=10, toolName="task")
+    send(tracker, clock, "agentStop", at=11)
+    assert states(tracker) == {"s1": "done"}
+
+
+def test_background_subagents_keep_the_session_working(tracker, clock):
+    send(tracker, clock, "userPromptSubmitted")
+    send(tracker, clock, "preToolUse", at=1, toolName="task")
+    send(tracker, clock, "postToolUse", at=1.1, toolName="task")  # in background mode the call returns at once
+    send(tracker, clock, "agentStop", at=2)
+    sub(tracker, clock, "userPromptSubmitted", "c", at=3)
+    assert states(tracker) == {"s1": "working"}
+    send(tracker, clock, "notification", at=4, notification_type="permission_prompt")
+    assert states(tracker) == {"s1": "attention"}
+    sub(tracker, clock, "postToolUse", "c", at=5, toolName="bash")
+    sub(tracker, clock, "agentStop", "c", at=6)
+    assert states(tracker) == {"s1": "done"}
+    send(tracker, clock, "userPromptSubmitted", at=7)  # Copilot CLI resumes the main agent to report
+    send(tracker, clock, "agentStop", at=8)
+    assert states(tracker) == {"s1": "done"}
+
+
+def test_each_wait_ends_with_its_own_answer(tracker, clock):
+    send(tracker, clock, "userPromptSubmitted")
+    send(tracker, clock, "preToolUse", at=1, toolName="ask_user")
+    send(tracker, clock, "notification", at=2, notification_type="permission_prompt", agent_id="sub-1")
+    send(tracker, clock, "notification", at=3, notification_type="permission_prompt", agent_id="sub-2")
+    send(tracker, clock, "postToolUse", at=4, toolName="ask_user")
+    send(tracker, clock, "postToolUse", at=5, toolName="bash", agent_id="sub-1")
+    assert tracker.overall() == "attention"
+    send(tracker, clock, "postToolUse", at=6, toolName="bash", agent_id="sub-2")
+    assert tracker.overall() == "working"
+
+
+def test_late_events_of_one_agent_do_not_hide_anothers(tracker, clock):
+    # Each hook runs as a process of its own, so events of different agents may arrive out of order.
+    send(tracker, clock, "userPromptSubmitted")
+    send(tracker, clock, "preToolUse", at=1, toolName="ask_user")
+    send(tracker, clock, "postToolUse", at=3, toolName="bash", agent_id="sub-1")
+    send(tracker, clock, "postToolUse", at=2, toolName="ask_user")
+    assert tracker.overall() == "working"
+    send(tracker, clock, "postToolUse", at=5, toolName="bash", agent_id="sub-1")
+    send(tracker, clock, "notification", at=4, notification_type="permission_prompt")
+    assert tracker.overall() == "attention"
+    send(tracker, clock, "postToolUse", at=7, toolName="bash")
+    send(tracker, clock, "postToolUse", at=8, toolName="bash", agent_id="sub-1")
+    # A prompt that arrives after all the agents that may have asked went on is over already.
+    send(tracker, clock, "notification", at=6, notification_type="permission_prompt")
+    assert tracker.overall() == "working"
+
+
+def test_only_the_main_agents_errors_turn_red(tracker, clock):
+    send(tracker, clock, "userPromptSubmitted")
+    sub(tracker, clock, "userPromptSubmitted", "a", at=1)
+    # Copilot CLI sends nothing more for a subagent after its error; the agent that started it goes on.
+    sub(tracker, clock, "errorOccurred", "a", at=2, recoverable=True, errorContext="model_call")
+    send(tracker, clock, "preToolUse", at=3, toolName="ask_user")
+    sub(tracker, clock, "userPromptSubmitted", "b", at=4)
+    sub(tracker, clock, "errorOccurred", "b", at=5, recoverable=False, errorContext="tool_execution")
+    clock.now += ERROR_GRACE_SECONDS
+    tracker.expire()
+    assert states(tracker) == {"s1": "attention"}
+    send(tracker, clock, "postToolUse", at=6, toolName="ask_user")
+    send(tracker, clock, "agentStop", at=7)
+    assert states(tracker) == {"s1": "done"}
+    send(tracker, clock, "userPromptSubmitted", at=8)
+    send(tracker, clock, "errorOccurred", at=9, recoverable=True, errorContext="model_call")
+    sub(tracker, clock, "userPromptSubmitted", "c", at=10)
+    clock.now += ERROR_GRACE_SECONDS
+    tracker.expire()
+    assert states(tracker) == {"s1": "error"}
+
+
+def test_your_next_prompt_ends_what_was_cancelled(tracker, clock):
+    # Copilot CLI sends no event when you cancel (Esc) a permission prompt; the subagent that asked just stops.
+    for sid, mode in (("sync", "sync"), ("bg", "background")):
+        send(tracker, clock, "userPromptSubmitted", sid=sid)
+        send(tracker, clock, "preToolUse", sid=sid, at=1, toolName="task")
+        if mode == "background":
+            send(tracker, clock, "postToolUse", sid=sid, at=1.1, toolName="task")
+            send(tracker, clock, "agentStop", sid=sid, at=1.2)
+        sub(tracker, clock, "userPromptSubmitted", f"{sid}-a", parent=sid, at=2)
+        send(tracker, clock, "notification", sid=sid, at=3, notification_type="permission_prompt")
+    assert states(tracker) == {"sync": "attention", "bg": "attention"}
+    for sid in ("sync", "bg"):
+        send(tracker, clock, "userPromptSubmitted", sid=sid, at=10)
+        send(tracker, clock, "agentStop", sid=sid, at=11)
+    assert states(tracker) == {"sync": "done", "bg": "done"}
+    # A turn that ends while the main agent waits for a subagent was cancelled with the subagent.
+    send(tracker, clock, "userPromptSubmitted", sid="stop")
+    send(tracker, clock, "preToolUse", sid="stop", at=1, toolName="task")
+    sub(tracker, clock, "userPromptSubmitted", "stop-a", parent="stop", at=2)
+    send(tracker, clock, "agentStop", sid="stop", at=3)
+    assert states(tracker)["stop"] == "done"
+
+
+def test_subagents_without_a_parent_id_leave_no_session_behind(tracker, clock):
+    # From a plugin that doesn't send parentAgentId: a subagent's events can't be told apart from a main agent's.
+    send(tracker, clock, "userPromptSubmitted")
+    send(tracker, clock, "userPromptSubmitted", sid="a", at=1, agentId="a")
+    assert states(tracker) == {"s1": "working", "a": "working"}
+    send(tracker, clock, "errorOccurred", sid="a", at=2, agentId="a", recoverable=False, errorContext="model_call")
+    send(tracker, clock, "postToolUse", sid="a", at=1.5, agentId="a", toolName="bash")
+    assert states(tracker) == {"s1": "working"}
 
 
 def test_late_events_do_not_override_newer_state(tracker, clock):
