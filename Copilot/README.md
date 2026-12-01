@@ -71,8 +71,6 @@ copilot plugin install copilot-status-led@copilot-status-led
 
 То же внутри интерактивного `copilot`: `/plugin marketplace add alekseigolikov/copilot_status_led`, затем `/plugin install copilot-status-led@copilot-status-led` (или через панель `/plugin`).
 
-Репозиторий приватный. CLI клонирует его через `git clone https://github.com/...`; если git не настроен, CLI один раз повторяет попытку с токеном пользователя, вошедшего в Copilot. Если и это не помогло (`Failed to add marketplace ... unable to get password from user`), выполните `/login` в Copilot или настройте git: `gh auth login && gh auth setup-git`.
-
 ### Из локального клона
 
 ```bash

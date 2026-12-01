@@ -33,10 +33,9 @@ pipx install ./App
 
 Обновление: `git pull && pipx install --force ./App`.
 
-Без клона, прямо из GitHub. Репозиторий приватный, поэтому git нужен доступ по HTTPS, например через GitHub CLI:
+Без клона, прямо из GitHub:
 
 ```bash
-gh auth login && gh auth setup-git
 pipx install "git+https://github.com/alekseigolikov/copilot_status_led.git#subdirectory=App"
 ```
 
