@@ -57,6 +57,32 @@ def test_most_urgent_session_wins(tracker, clock):
     assert tracker.overall() == "working"
 
 
+def test_question_waits_for_its_answer(tracker, clock):
+    send(tracker, clock, "userPromptSubmitted")
+    send(tracker, clock, "preToolUse", at=1, toolName="ask_user")
+    send(tracker, clock, "notification", at=2, notification_type="elicitation_dialog")
+    # Tool calls made in parallel with the question, and subagents, don't answer it.
+    send(tracker, clock, "postToolUse", at=3, toolName="bash")
+    send(tracker, clock, "postToolUse", at=4, toolName="ask_user", agentId="sub-1")
+    assert tracker.overall() == "attention"
+    send(tracker, clock, "postToolUse", at=5, toolName="ask_user")
+    assert tracker.overall() == "working"
+
+
+def test_permission_prompt_waits_for_its_agent(tracker, clock):
+    send(tracker, clock, "userPromptSubmitted")
+    send(tracker, clock, "notification", at=1, notification_type="permission_prompt")
+    send(tracker, clock, "preToolUse", at=2, toolName="bash", agentId="sub-1")
+    assert tracker.overall() == "attention"
+    send(tracker, clock, "postToolUse", at=3, toolName="bash")
+    assert tracker.overall() == "working"
+    send(tracker, clock, "notification", at=4, notification_type="permission_prompt", agent_id="sub-1")
+    send(tracker, clock, "postToolUse", at=5, toolName="view")
+    assert tracker.overall() == "attention"
+    send(tracker, clock, "postToolUseFailure", at=6, toolName="bash", agent_id="sub-1")
+    assert tracker.overall() == "working"
+
+
 def test_late_events_do_not_override_newer_state(tracker, clock):
     send(tracker, clock, "agentStop", at=10)
     send(tracker, clock, "postToolUse", at=5, toolName="bash")
@@ -112,6 +138,13 @@ def test_session_end_reasons(tracker, clock):
     send(tracker, clock, "sessionStart", sid="quit", at=2, source="resume")
     send(tracker, clock, "userPromptSubmitted", sid="quit", at=3)
     assert states(tracker)["quit"] == "working"
+
+
+def test_failed_end_shows_after_an_app_restart(tracker, clock):
+    send(tracker, clock, "sessionEnd", sid="failed", reason="timeout")
+    send(tracker, clock, "sessionEnd", sid="quit", reason="user_exit")
+    assert states(tracker) == {"failed": "error"}
+    assert tracker.snapshot()["sessions"][0]["detail"] == "Session ended: timeout"
 
 
 def test_states_expire(tracker, clock):

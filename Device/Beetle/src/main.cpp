@@ -69,6 +69,7 @@
 
 #define FRAME_MS                20      /* animation frame interval (50 fps) */
 #define FRAME_STATIC_MS         1000    /* refresh of off/solid */
+#define LATCH_US                300     /* data line low between frames: the LEDs latch */
 #define STATUS_LED_MS           10      /* update interval of the status LED */
 
 /* Power-on self-test: one dim white spinner revolution (~1 s). */
@@ -249,8 +250,14 @@ static void show(const look_t *look, uint32_t now)
 
 static void sendFrame(uint32_t now)
 {
+    static uint32_t lastSendUs;
+
     fx_render(&shown, now - lookStart, leds, NUM_LEDS);
+    /* A new look can come right after a frame: sent sooner, it would only extend that frame. */
+    while (micros() - lastSendUs < LATCH_US)
+        ;
     ws2812_send(leds, sizeof(leds), LED_BIT);
+    lastSendUs = micros();
 }
 
 void setup()

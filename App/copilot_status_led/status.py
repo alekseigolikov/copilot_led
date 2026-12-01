@@ -16,12 +16,14 @@ log = logging.getLogger(__name__)
 
 ASK_TOOLS = {"ask_user", "askuserquestion"}
 ATTENTION_NOTIFICATIONS = {"permission_prompt", "elicitation_dialog", "elicitation_url_dialog"}
+TOOL_EVENTS = ("pretooluse", "posttooluse", "posttoolusefailure")
 DEFAULT_SESSION = "default"
 MANUAL_SESSION = "manual"
 DEFAULT_TTL_MINUTES = {"done": 20, "error": 30, "working": 60, "attention": 720, "session": 720}
 # Copilot CLI marks both auto-retried and turn-ending model errors "recoverable", and a turn-ending
-# error is followed by no other event. So a recoverable error turns red only if nothing follows it.
-ERROR_GRACE_SECONDS = 5.0
+# error is followed by no other event. So a recoverable error turns red only if nothing follows it
+# for this long (a slower retry shows red until its next event).
+ERROR_GRACE_SECONDS = 30.0
 
 
 def normalize_event(name: Any) -> str:
@@ -54,6 +56,15 @@ def _text(value: Any, limit: int = 200) -> str:
     return " ".join(str(value or "").split())[:limit]
 
 
+def _tool(payload: dict) -> str:
+    return _text(payload.get("toolName") or payload.get("tool_name"), 60)
+
+
+def _agent(payload: dict) -> str:
+    """The subagent an event comes from; "" for the main agent."""
+    return _text(payload.get("agentId") or payload.get("agent_id"), 100)
+
+
 @dataclass
 class Session:
     id: str
@@ -66,6 +77,9 @@ class Session:
     ended: bool = False
     pending_error: str | None = None  # recoverable error waiting for ERROR_GRACE_SECONDS
     pending_since: float = 0.0
+    # What the attention state waits for: an answer to ask_user, or (False) a permission/input prompt.
+    attention_ask: bool = False
+    attention_agent: str = ""  # the (sub)agent that asked; "" for the main agent
 
 
 def transition(name: str, payload: dict) -> tuple[str, str] | None:
@@ -75,8 +89,8 @@ def transition(name: str, payload: dict) -> tuple[str, str] | None:
         return "start", _text(payload.get("source"))
     if name in ("userpromptsubmitted", "userpromptsubmit"):
         return "working", ""
-    if name in ("pretooluse", "posttooluse", "posttoolusefailure"):
-        tool = _text(payload.get("toolName") or payload.get("tool_name"), 60)
+    if name in TOOL_EVENTS:
+        tool = _tool(payload)
         if name == "pretooluse" and tool.lower() in ASK_TOOLS:
             return "attention", "Copilot is asking you a question"
         return "working", tool
@@ -162,7 +176,11 @@ class Tracker:
         if kind == "end":
             self._tombstones[sid] = (ts, now)
             if session is None:
-                return "ended"
+                if detail not in ("error", "timeout"):
+                    return "ended"
+                # E.g. the app was restarted during the session: a failed end still shows.
+                cwd = payload.get("cwd")
+                session = self._sessions[sid] = Session(id=sid, changed=now, cwd=cwd if isinstance(cwd, str) else "")
             session.pending_error = None
             if detail in ("error", "timeout"):
                 self._set(session, "error", f"Session ended: {detail}", now)
@@ -188,8 +206,14 @@ class Tracker:
             result = "error-pending"
         else:
             session.pending_error = None
-            if kind != "start":
+            if kind == "start":
+                pass
+            elif self._keeps_attention(session, name, kind, payload):
+                result = "attention-kept"
+            else:
                 self._set(session, kind, detail, now)
+                if kind == "attention" and (name == "pretooluse" or not session.attention_ask):
+                    session.attention_ask, session.attention_agent = name == "pretooluse", _agent(payload)
         cwd = payload.get("cwd")
         if isinstance(cwd, str) and cwd:
             session.cwd = cwd
@@ -197,10 +221,23 @@ class Tracker:
         return result or session.state
 
     @staticmethod
+    def _keeps_attention(session: Session, name: str, kind: str, payload: dict) -> bool:
+        """Whether a tool event comes from a parallel tool call or a subagent rather than the user's answer."""
+        if session.state != "attention" or name not in TOOL_EVENTS or kind == "attention":
+            return False
+        if _agent(payload) != session.attention_agent:
+            return True
+        if not session.attention_ask:
+            return False  # the next tool event of the agent that needed a permission or input
+        return name == "pretooluse" or _tool(payload).lower() not in ASK_TOOLS
+
+    @staticmethod
     def _set(session: Session, state: str, detail: str, now: float) -> None:
         if session.state != state:
             session.changed = now
         session.state, session.detail = state, detail
+        if state != "attention":
+            session.attention_ask, session.attention_agent = False, ""
 
     # Manual control and housekeeping -----------------------------------------------------------
 

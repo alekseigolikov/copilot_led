@@ -70,7 +70,12 @@ class Core:
 
     def reload_config(self) -> None:
         """Re-read the settings file (done automatically when the file changes)."""
-        settings = {**config.load(self.config_file), **self.overrides}
+        try:
+            loaded = config.load(self.config_file, strict=True)
+        except config.ConfigError as e:
+            log.warning("Keeping the current settings: %s", e)
+            return
+        settings = {**loaded, **self.overrides}
         # The port is only read at startup; keep the one we are listening on.
         settings["port"] = self.settings["port"]
         self.settings = settings

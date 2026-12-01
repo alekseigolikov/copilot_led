@@ -4,9 +4,11 @@ from __future__ import annotations
 import contextlib
 import http.client
 import importlib
+import ipaddress
 import json
 import logging
 import os
+import socket
 import sys
 import threading
 import time
@@ -38,6 +40,10 @@ HID_SET_LOOK = 0x01
 # WLED effect id -> board effect (0 off, 1 solid, 2 blink, 3 breathe, 4 spinner). Other effects show solid.
 HID_EFFECTS = {0: 1, 1: 2, 2: 3, 47: 4}
 UDEV_RULE = "Device/Digispark/99-copilot-status-led.rules"
+# Digistump's Windows driver package binds DigiUSB.inf (libusb-win32) to this VID/PID, hiding the board from hidapi.
+HID_DRIVER_HINT = "Windows: remove the DigiUSB driver, see App/README.md"
+# WLED's own access point (WLED-AP) is 4.3.2.1: a public internet address, so it is only probed from that Wi-Fi.
+WLED_AP_NETWORK = ipaddress.ip_network("4.3.2.0/24")
 
 
 class DeviceError(Exception):
@@ -45,6 +51,10 @@ class DeviceError(Exception):
         super().__init__(message)
         # Short advice for the tray, e.g. "pip install hidapi".
         self.hint = hint
+
+
+class NotWledError(DeviceError):
+    """The serial port opened, but nothing answered like WLED."""
 
 
 def _compact(state: dict) -> bytes:
@@ -64,6 +74,27 @@ class HttpTransport:
     @property
     def web_url(self) -> str:
         return f"http://{self.host}/"
+
+    @property
+    def address(self) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+        """The host as an IP address (without port), or None for a host name."""
+        name = self.host.split("/", 1)[0]
+        if name.startswith("["):
+            name = name[1:].partition("]")[0]
+        elif name.count(":") == 1:
+            name = name.partition(":")[0]
+        try:
+            return ipaddress.ip_address(name)
+        except ValueError:
+            return None
+
+    def off_wled_ap(self) -> bool:
+        """True if the host is on WLED-AP's network but this computer isn't connected to that Wi-Fi."""
+        address = self.address
+        if address is None or address not in WLED_AP_NETWORK:
+            return False
+        local = _local_address(str(address))
+        return local is None or ipaddress.ip_address(local) not in WLED_AP_NETWORK
 
     def _request(self, path: str, data: bytes | None = None) -> bytes:
         headers = {"Content-Type": "application/json"} if data is not None else {}
@@ -92,6 +123,16 @@ class HttpTransport:
 
     def close(self) -> None:
         pass
+
+
+def _local_address(address: str) -> str | None:
+    """The local IP address the OS would use to reach `address` (a UDP "connect" sends nothing)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect((address, 80))
+            return sock.getsockname()[0]
+    except (OSError, ValueError):
+        return None
 
 
 class SerialTransport:
@@ -127,7 +168,7 @@ class SerialTransport:
             raise
         if version is None:
             self.close()
-            raise DeviceError(f"{self.port}: no answer from WLED")
+            raise NotWledError(f"{self.port}: no answer from WLED")
         self.description = f"{version} on {self.port} (USB)"
         return self.description
 
@@ -396,8 +437,10 @@ class DeviceWorker(threading.Thread):
         self._last_sent_at = 0.0
         self._next_discovery = 0.0
         # Ports that didn't answer like WLED. Not probed again (opening a port can reset other boards)
-        # until they are unplugged or the user asks to reconnect.
+        # until they are unplugged or the user asks to reconnect. Busy ports are retried.
         self._rejected: set[str] = set()
+        # The serial port WLED was last attached on: never rejected, so a rebooting WLED is found again.
+        self._last_serial = ""
         self._hid_skipped = ""
         self._status_lock = threading.Lock()
         self._status = {"connected": False, "description": "", "error": "", "hint": "", "transport": "",
@@ -501,6 +544,8 @@ class DeviceWorker(threading.Thread):
                 self._hid_skipped = str(e)
             if mode == "hid" and not devices and not errors:
                 errors.append("no USB HID board (Digispark or Beetle) found")
+                if sys.platform == "win32":
+                    hints.append(HID_DRIVER_HINT)
             for device in devices:
                 transport = HidTransport(device["path"])
                 try:
@@ -526,16 +571,22 @@ class DeviceWorker(threading.Thread):
                 transport = SerialTransport(port)
                 try:
                     transport.connect()
-                except DeviceError as e:
+                except NotWledError as e:
                     errors.append(str(e))
-                    if not fixed:
+                    if not fixed and port != self._last_serial:
                         self._rejected.add(port)
+                    continue
+                except DeviceError as e:
+                    errors.append(str(e))  # busy (e.g. a serial monitor) or gone: try again later
                     continue
                 self._attach(transport)
                 return
         if mode in ("auto", "http"):
             for host in self.settings.get("hosts") or []:
                 transport = HttpTransport(host)
+                if transport.off_wled_ap():
+                    errors.append(f"{transport.host}: skipped, not connected to the WLED-AP Wi-Fi")
+                    continue
                 try:
                     transport.connect()
                 except DeviceError as e:
@@ -552,6 +603,8 @@ class DeviceWorker(threading.Thread):
     def _attach(self, transport: Any) -> None:
         log.info("Connected to %s", transport.description)
         self._transport = transport
+        if transport.kind == "serial":
+            self._last_serial = transport.port
         self._last_sent, self._last_sent_at = None, time.monotonic()
         self._set_status(connected=True, description=transport.description, error="", hint="",
                          transport=transport.kind, web_url=transport.web_url)

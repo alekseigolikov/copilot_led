@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import json
 import logging
+import re
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -99,7 +100,11 @@ class _Handler(BaseHTTPRequestHandler):
                 size_line = self.rfile.readline(1024)
                 if not size_line:
                     raise _BodyError("truncated chunked body")
-                size = int(size_line.split(b";")[0].strip() or b"0", 16)
+                # int(..., 16) would also take "-1", "0x10" or "1_0"; a negative size reads until EOF.
+                size_text = size_line.split(b";")[0].strip()
+                if not re.fullmatch(rb"[0-9A-Fa-f]{1,8}", size_text):
+                    raise _BodyError("invalid chunk size")
+                size = int(size_text, 16)
                 if size == 0:
                     while self.rfile.readline(1024) not in (b"\r\n", b"\n", b""):
                         pass

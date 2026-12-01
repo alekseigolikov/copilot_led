@@ -1,5 +1,6 @@
 import http.client
 import json
+import socket
 
 import pytest
 
@@ -46,6 +47,14 @@ def test_chunked_body(app):
     assert conn.getresponse().status == 200
     conn.close()
     assert app["hooks"] == [("sessionStart", {"sessionId": "s2"})]
+
+
+def test_invalid_chunk_size_is_rejected_at_once(app):
+    with socket.create_connection(("127.0.0.1", app["port"]), timeout=5) as sock:
+        sock.sendall(b"POST /hook/agentStop HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+                     b"-1\r\n{}\r\n")
+        assert sock.recv(1024).startswith(b"HTTP/1.1 200 ")  # before the client closes its side
+    assert app["hooks"] == []
 
 
 def test_bad_json_still_returns_200(app):

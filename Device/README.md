@@ -61,7 +61,7 @@ D4 = GPIO2 ───[ 330 Ом ]────────────────
 Если сайт не качает прошивку (бывает в корпоративной сети), скачайте `.bin` из [релиза WLED на GitHub](https://github.com/wled/WLED/releases/tag/v16.0.1) и прошейте [esptool](https://docs.espressif.com/projects/esptool/):
 
 ```bash
-pip install esptool
+pipx install esptool             # или pip install esptool внутри venv
 esptool -p COM5 erase-flash      # порт: Linux /dev/ttyUSB0, macOS /dev/cu.usbserial-…
 esptool -p COM5 write-flash 0x0 WLED_16.0.1_ESP8266.bin
 ```
@@ -85,7 +85,7 @@ esptool -p COM5 write-flash 0x0 WLED_16.0.1_ESP8266.bin
 
 | `transport` | Канал | Где ищет |
 |---|---|---|
-| `http` | Wi‑Fi: `POST http://<адрес>/json/state` | адреса из `hosts` по порядку; по умолчанию `copilot-led.local`, затем `4.3.2.1` |
+| `http` | Wi‑Fi: `POST http://<адрес>/json/state` | адреса из `hosts` по порядку; по умолчанию `copilot-led.local`, затем `4.3.2.1` (только из Wi‑Fi WLED-AP) |
 | `serial` | USB: тот же JSON в порт платы, 115200 бод | порты с чипами CH340, CP210x, FTDI, PL2303, Espressif; другой чип — укажите `serial_port` |
 | `auto` (по умолчанию) | первое найденное | USB HID (Digispark, Beetle) → WLED по USB → WLED по Wi‑Fi |
 
@@ -151,13 +151,13 @@ macOS: System Settings → General → Sharing → Internet Sharing. Разда�
 
 ### Почему не подключить компьютер к точке доступа WLED
 
-Приложение так умеет (`4.3.2.1` есть в `hosts`), но Wi‑Fi компьютера будет занят сетью WLED без интернета: пропадёт обычная сеть, а с ней и Copilot. Точка доступа WLED — только для настройки.
+Приложение так умеет (`4.3.2.1` есть в `hosts` и проверяется, когда компьютер подключён к Wi‑Fi WLED-AP), но Wi‑Fi компьютера будет занят сетью WLED без интернета: пропадёт обычная сеть, а с ней и Copilot. Точка доступа WLED — только для настройки.
 
 ## Своя сборка WLED (необязательно)
 
 [`ESP8266/platformio_override.ini`](ESP8266/platformio_override.ini) — окружение `copilot_led` на основе `nodemcuv2` из WLED (ESP8266, 4 МБ). В нём заданы значения по умолчанию для этого кольца: GPIO 2, 12 светодиодов WS281x GRB, ограничитель тока 450 мА, mDNS `copilot-led`, имя устройства и точки доступа `Copilot-LED` (пароль `wled1234`), без audioreactive. После прошивки остаётся снять «Turn LEDs on after power up/reset» (для него нет флага сборки) и настроить Wi‑Fi под свой режим.
 
-Нужны [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/index.html) (`pip install platformio`) и Node.js ≥ 20 в `PATH`: `npm ci` и сборку веб‑интерфейса PlatformIO запускает сам. Из корня репозитория:
+Нужны [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/index.html) (`pipx install platformio`) и Node.js ≥ 20 в `PATH`: `npm ci` и сборку веб‑интерфейса PlatformIO запускает сам. Из корня репозитория:
 
 ```bash
 git submodule update --init Device/WLED

@@ -102,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if command == "ports":
-        from .wled import HID_PRODUCT, DeviceError, list_hid_devices, list_serial_ports
+        from .wled import HID_DRIVER_HINT, HID_PRODUCT, DeviceError, list_hid_devices, list_serial_ports
 
         ports = list_serial_ports()
         for port in ports:
@@ -119,6 +119,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{device['name']}\tHID\t{HID_PRODUCT}")
             if not devices:
                 print("No USB HID boards (Digispark, Beetle) found")
+                if sys.platform == "win32":
+                    print(f"Plugged in but not listed? {HID_DRIVER_HINT}")
         return 0
 
     if command == "autostart":

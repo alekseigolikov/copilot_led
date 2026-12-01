@@ -35,6 +35,13 @@ def test_reload_keeps_command_line_options(config_file):
     assert (core.settings["brightness"], core.settings["port"], core.settings["hosts"]) == (80, 0, ["127.0.0.1:9"])
 
 
+def test_reload_keeps_settings_if_the_file_is_broken(config_file):
+    core = make_core(config_file, port=0)
+    config_file.write_text('{"brightness": 80,')  # e.g. saved in the middle of an edit
+    core.reload_config()
+    assert core.settings["brightness"] == 50
+
+
 def test_cli_talks_to_the_running_app(config_file, capsys):
     core = make_core(config_file, port=0)
     core.start()
@@ -59,3 +66,8 @@ def test_ports_lists_hid_boards(config_file, fake_hid, monkeypatch, capsys):
     assert cli.main(["--config", str(config_file), "ports"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (
         "USB HID needs the hidapi package: pipx inject copilot-status-led hidapi, or pip install hidapi")
+    monkeypatch.setattr("sys.platform", "win32")
+    fake_hid()
+    assert cli.main(["--config", str(config_file), "ports"]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Plugged in but not listed? Windows: remove the DigiUSB driver, see App/README.md")

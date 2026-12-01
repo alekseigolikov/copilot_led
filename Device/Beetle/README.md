@@ -42,15 +42,17 @@ D10 ──[ 330 Ом ]───────────────────�
 
 ## Сборка и прошивка
 
-Нужен Python 3; компилятор AVR, ядро Arduino и avrdude PlatformIO скачает сам при первой сборке (нужен интернет). Arduino IDE не нужна. Драйверы не нужны ни для прошивки, ни для работы (Windows 10 и новее, macOS, Linux), но в Linux нужен доступ к порту и к устройству — см. [Linux](#linux).
+Нужен Python 3; компилятор AVR, ядро Arduino и avrdude PlatformIO скачает сам при первой сборке (нужен интернет). Arduino IDE не нужна. Драйверы не нужны ни для прошивки, ни для работы (Windows 10 и новее, macOS, Linux), но в Linux нужен доступ к порту и к устройству — см. [Linux](#linux). Windows: если для Digispark ставили Digistump Drivers, их драйвер DigiUSB забирает и Beetle — удалите его, см. [App/README.md](../../App/README.md#решение-проблем).
 
 1. Подключите плату и из корня репозитория запустите прошивку:
 
    ```bash
-   pip install platformio            # или: pipx install platformio
+   pipx install platformio
    cd Device/Beetle
    pio run -t upload
    ```
+
+   Нет pipx: Windows — `py -m pip install --user pipx`, затем `py -m pipx ensurepath` и новый терминал; другие ОС — [документация pipx](https://pipx.pypa.io/). Можно и `pip install platformio`, но системный Python новых Linux и Python из Homebrew откажут с `externally-managed-environment` — там нужен pipx или venv.
 
 2. **Первая прошивка.** На новой плате обычно стоит пример Arduino с USB‑портом, и скрипт сам переводит её в загрузчик (`Resetting … into the bootloader (1200 bps)...`). Если загрузчик не появился, сбросьте плату вручную, как в п. 3.
 3. **Следующие прошивки.** Наша прошивка USB‑порта не создаёт, поэтому перевести плату в загрузчик может только сброс. Когда появится `Reset the board now: connect RST to GND…`, на мгновение замкните проводом RESET и GND — у DFRobot Beetle это контакты 5 и 6 разъёма ICSP (у клонов может быть кнопка или контакт RST). Загрузчик ждёт прошивку 8 с, скрипт ждёт загрузчик до 60 с. Переподключение USB не поможет: после включения плата сразу запускает прошивку.
@@ -117,7 +119,7 @@ D10 ──[ 330 Ом ]───────────────────�
 
 - **`pio run -t upload` пишет `the bootloader's serial port did not appear`.** Сбросьте плату (RESET на GND) после сообщения `Reset the board now`; Linux — группа `dialout` (см. [Linux](#linux)). Если загрузчик появился, а avrdude не успел (`programmer is not responding`), сбросьте ещё раз: загрузчик ждёт только 8 с.
 - **Linux: прошивка обрывается ошибкой порта.** Порт загрузчика мог занять ModemManager — повторите прошивку или остановите его на это время: `sudo systemctl stop ModemManager`.
-- **Приложение не находит плату.** Проверьте `copilot-status-led ports`; Linux — udev‑правила (см. [Linux](#linux)); Windows on ARM и 32‑битный ARM Linux — пакет `hidapi` (см. [App/README.md](../../App/README.md#usb-hid-digispark-beetle)).
+- **Приложение не находит плату.** Проверьте `copilot-status-led ports`; Linux — udev‑правила (см. [Linux](#linux)); Windows — не забрал ли плату драйвер DigiUSB ([App/README.md](../../App/README.md#решение-проблем)); Windows on ARM и 32‑битный ARM Linux — пакет `hidapi` (см. [App/README.md](../../App/README.md#usb-hid-digispark-beetle)).
 - **Кольцо не светится, нет даже самопроверки.** Провод данных должен идти на DIN (стрелки на кольце показывают от DIN к DOUT), GND платы и кольца соединены, вывод совпадает с `LED_PIN`.
 - **Мерцание или случайные цвета.** Проверьте конденсатор и резистор 330 Ом, укоротите провод данных. Если кольцо вспыхивает только во время прошивки (пока работает загрузчик, выход данных не управляется и ловит помехи), поставьте резистор 10 кОм между DIN и GND.
 

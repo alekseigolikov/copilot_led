@@ -81,7 +81,8 @@
 enum { SELFTEST_PENDING, SELFTEST_RUNNING, SELFTEST_DONE };
 
 static uint32_t now;            /* ms (Timer1 ticks of 0.993 ms) since start */
-static uint32_t quietUntil;     /* no LED frames before this time */
+static uint32_t quietUntil;     /* no LED frames before this time... */
+static uint8_t quietActive;     /* ...while set: a stale quietUntil would wrap after 24.8 days */
 static look_t hostLook;         /* last look set by the host, starts off */
 static look_t shown;            /* look being rendered */
 static uint32_t lookStart;      /* animation phase origin of shown */
@@ -103,13 +104,17 @@ static void quietFor(uint16_t ms)
 {
     uint32_t until = now + ms;
 
-    if ((int32_t)(until - quietUntil) > 0)
+    if (!quietActive || (int32_t)(until - quietUntil) > 0) {
         quietUntil = until;
+        quietActive = 1;
+    }
 }
 
 static uint8_t isQuiet(void)
 {
-    return (int32_t)(now - quietUntil) < 0;
+    if (quietActive && (int32_t)(now - quietUntil) >= 0)
+        quietActive = 0;
+    return quietActive;
 }
 
 static void show(const look_t *look)
@@ -331,7 +336,7 @@ int main(void)
     usbDeviceConnect();
     sei();
 
-    quietUntil = QUIET_AFTER_RESET_MS;  /* self-test also without a USB host */
+    quietFor(QUIET_AFTER_RESET_MS);     /* self-test also without a USB host */
     tcnt = TCNT1;
     for (;;) {
         uint8_t t;

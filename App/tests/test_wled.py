@@ -7,9 +7,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
+from copilot_status_led import wled
 from copilot_status_led.looks import OFF, wled_state
-from copilot_status_led.wled import (DeviceError, DeviceWorker, HidTransport, HttpTransport, SerialTransport,
-                                     hid_report, list_hid_devices)
+from copilot_status_led.wled import (HID_DRIVER_HINT, DeviceError, DeviceWorker, HidTransport, HttpTransport,
+                                     NotWledError, SerialTransport, hid_report, list_hid_devices)
 
 
 class _WledHandler(BaseHTTPRequestHandler):
@@ -146,6 +147,49 @@ def test_worker_finds_usb_device(serial_wled, wait_for):
     assert wait_for(lambda: serial_wled.states[-1] == OFF)
 
 
+@pytest.mark.parametrize("local, on_ap", [(None, False), ("10.20.30.40", False), ("4.3.2.7", True)])
+def test_wled_ap_is_probed_only_from_its_wifi(monkeypatch, local, on_ap):
+    # 4.3.2.1 is a public address: from an office network the probe would go out to the internet.
+    probed = []
+
+    def connect(self):
+        probed.append(self.host)
+        raise DeviceError(f"{self.host}: timed out")
+
+    monkeypatch.setattr(HttpTransport, "connect", connect)
+    monkeypatch.setattr(wled, "_local_address", lambda address: local)
+    worker = DeviceWorker(lambda: OFF, {"transport": "http",
+                                        "hosts": ["copilot-led.local", "4.3.2.1", "http://4.3.2.1:80/", "[::1]:80"]})
+    worker._discover()
+    assert probed == (["copilot-led.local", "4.3.2.1", "4.3.2.1:80", "[::1]:80"] if on_ap
+                      else ["copilot-led.local", "[::1]:80"])
+    assert ("4.3.2.1: skipped, not connected to the WLED-AP Wi-Fi" in worker.status["error"]) != on_ap
+
+
+def test_only_ports_without_wled_are_not_probed_again(monkeypatch):
+    answers = {"/dev/ttyUSB0": "silent", "/dev/ttyUSB1": "busy", "/dev/ttyUSB2": "wled"}
+    probed = []
+
+    def connect(self, boot_wait=6.0):
+        probed.append(self.port)
+        if answers[self.port] == "silent":
+            raise NotWledError(f"{self.port}: no answer from WLED")
+        if answers[self.port] == "busy":
+            raise DeviceError(f"{self.port}: Access is denied")
+        return self.description
+
+    monkeypatch.setattr(SerialTransport, "connect", connect)
+    ports = [{"device": name, "chip": "CH340"} for name in answers]
+    worker = DeviceWorker(lambda: OFF, {"transport": "serial"}, list_ports_fn=lambda: ports)
+    worker._discover()
+    assert probed == list(answers) and worker.status["transport"] == "serial"
+    worker._disconnect("/dev/ttyUSB2: WLED stopped answering")
+    answers["/dev/ttyUSB2"] = "silent"  # still rebooting
+    probed.clear()
+    worker._discover()
+    worker._discover()
+    assert probed == ["/dev/ttyUSB1", "/dev/ttyUSB2"] * 2
+
 @pytest.mark.parametrize("state, report", [
     ("working", [1, 4, 0, 80, 255, 120, 160, 0]),  # spinner
     ("attention", [1, 3, 255, 100, 0, 120, 200, 0]),  # breathe
@@ -210,12 +254,15 @@ def test_hid_permission_error_explains_the_udev_rule(fake_hid, monkeypatch, wait
 INSTALL_HIDAPI = "pipx inject copilot-status-led hidapi, or pip install hidapi"
 
 
-@pytest.mark.parametrize("mode, style, error, hint", [
-    ("hid", "hidapi", "no USB HID board (Digispark or Beetle) found", ""),  # only another V-USB device is plugged in
-    ("hid", None, f"USB HID needs the hidapi package: {INSTALL_HIDAPI}", f"install hidapi: {INSTALL_HIDAPI}"),
-    ("auto", None, "no LED device found", ""),  # WLED users don't need hidapi
+@pytest.mark.parametrize("mode, style, platform, error, hint", [
+    # only another V-USB device is plugged in
+    ("hid", "hidapi", "linux", "no USB HID board (Digispark or Beetle) found", ""),
+    ("hid", "hidapi", "win32", "no USB HID board (Digispark or Beetle) found", HID_DRIVER_HINT),
+    ("hid", None, "linux", f"USB HID needs the hidapi package: {INSTALL_HIDAPI}", f"install hidapi: {INSTALL_HIDAPI}"),
+    ("auto", None, "linux", "no LED device found", ""),  # WLED users don't need hidapi
 ])
-def test_without_a_hid_board(fake_hid, wait_for, mode, style, error, hint):
+def test_without_a_hid_board(fake_hid, monkeypatch, wait_for, mode, style, platform, error, hint):
+    monkeypatch.setattr(sys, "platform", platform)
     fake_hid(style)
     worker = DeviceWorker(lambda: OFF, {"transport": mode, "hosts": []}, list_ports_fn=lambda: [])
     worker.start()

@@ -86,7 +86,13 @@ def _sanitize(cfg: dict) -> dict:
     return cfg
 
 
-def load(path: Path | None = None) -> dict:
+class ConfigError(ValueError):
+    """The settings file exists but can't be read or parsed."""
+
+
+def load(path: Path | None = None, strict: bool = False) -> dict:
+    """The settings file merged over the defaults. A broken file is ignored with a warning,
+    or raises ConfigError if `strict` (a reload keeps the running settings instead)."""
     path = path or config_path()
     data: dict = {}
     try:
@@ -96,6 +102,8 @@ def load(path: Path | None = None) -> dict:
     except FileNotFoundError:
         pass
     except (OSError, ValueError) as e:
+        if strict:
+            raise ConfigError(f"{path}: {e}") from e
         log.warning("Ignoring settings file %s: %s", path, e)
         data = {}
     return _sanitize(deep_merge(DEFAULTS, data))
