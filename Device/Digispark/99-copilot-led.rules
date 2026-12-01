@@ -2,7 +2,7 @@
 # (Device/Digispark, Device/Beetle).
 # Without them only root can flash the board or talk to it.
 #
-#   sudo cp 99-copilot-status-led.rules /etc/udev/rules.d/
+#   sudo cp 99-copilot-led.rules /etc/udev/rules.d/
 #   sudo udevadm control --reload-rules && sudo udevadm trigger
 #
 # Then unplug and re-plug the board.

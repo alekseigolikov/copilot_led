@@ -1,12 +1,12 @@
 # Плагин Copilot для Copilot Status LED
 
-Плагин `copilot-status-led` подключает к GitHub Copilot CLI (и к приложению GitHub Copilot) хуки, которые пересылают события Copilot в [приложение Copilot Status LED](../App/README.md) на `http://127.0.0.1:8787/hook/<событие>`. Кроме хуков, плагин ничего не добавляет.
+Плагин `copilot-led` подключает к GitHub Copilot CLI (и к приложению GitHub Copilot) хуки, которые пересылают события Copilot в [приложение Copilot Status LED](../App/README.md) на `http://127.0.0.1:8787/hook/<событие>`. Кроме хуков, плагин ничего не добавляет.
 
 | Файл | Назначение |
 |---|---|
-| `plugin.json` | манифест (Agent Plugins 1.0): имя `copilot-status-led`, версия 0.1.0 |
+| `plugin.json` | манифест (Agent Plugins 1.0): имя `copilot-led`, версия 0.1.0 |
 | `com.github.copilot/hooks/hooks.json` | хуки |
-| `../.github/plugin/marketplace.json` | делает репозиторий маркетплейсом плагинов `copilot-status-led` |
+| `../.github/plugin/marketplace.json` | делает репозиторий маркетплейсом плагинов `copilot-led` |
 
 ## Какие данные уходят в приложение
 
@@ -65,23 +65,23 @@ Copilot передаёт хуку JSON события (stdin). В нём быв�
 ### Из GitHub (маркетплейс)
 
 ```bash
-copilot plugin marketplace add alekseigolikov/copilot_status_led
-copilot plugin install copilot-status-led@copilot-status-led
+copilot plugin marketplace add alekseigolikov/copilot_led
+copilot plugin install copilot-led@copilot-led
 ```
 
-То же внутри интерактивного `copilot`: `/plugin marketplace add alekseigolikov/copilot_status_led`, затем `/plugin install copilot-status-led@copilot-status-led` (или через панель `/plugin`).
+То же внутри интерактивного `copilot`: `/plugin marketplace add alekseigolikov/copilot_led`, затем `/plugin install copilot-led@copilot-led` (или через панель `/plugin`).
 
 ### Из локального клона
 
 ```bash
-cd copilot_status_led
+cd copilot_led
 copilot plugin marketplace add .
-copilot plugin install copilot-status-led@copilot-status-led
+copilot plugin install copilot-led@copilot-led
 ```
 
 Локальный маркетплейс подключается «вживую»: файлы не копируются, изменения в `Copilot/` действуют с новой сессии (или после `/restart`). Не перемещайте и не удаляйте клон.
 
-Прямая установка без маркетплейса (`copilot plugin install alekseigolikov/copilot_status_led:Copilot` или путь к папке `Copilot`) тоже работает, но CLI помечает её как устаревшую.
+Прямая установка без маркетплейса (`copilot plugin install alekseigolikov/copilot_led:Copilot` или путь к папке `Copilot`) тоже работает, но CLI помечает её как устаревшую.
 
 ### Для разработки
 
@@ -101,8 +101,8 @@ copilot --plugin-dir ./Copilot plugin list   # плагин в разделе "E
 
 Приложение поддерживает хуки из плагинов. По документации:
 
-1. **Customize** → кнопка настроек маркетплейсов рядом со списком маркетплейсов → добавьте репозиторий `alekseigolikov/copilot_status_led` (или его Git URL).
-2. Найдите `copilot-status-led` на странице **Customize** и нажмите **Install**.
+1. **Customize** → кнопка настроек маркетплейсов рядом со списком маркетплейсов → добавьте репозиторий `alekseigolikov/copilot_led` (или его Git URL).
+2. Найдите `copilot-led` на странице **Customize** и нажмите **Install**.
 3. Включить или выключить: **Customize** → **Installed** → переключатель у плагина.
 
 Не проверено, присылает ли приложение уведомления `notification` (запрос разрешения) так же, как CLI.
@@ -117,9 +117,9 @@ copilot --plugin-dir ./Copilot plugin list   # плагин в разделе "E
 
 ## Проверка
 
-1. Запустите приложение (`copilot-status-led`) и `copilot` в доверенной папке.
-2. В Copilot выполните `/env` — в списке хуков и плагинов должен быть `copilot-status-led`. Снаружи: `copilot plugin list` — плагин в состоянии `enabled`.
-3. Отправьте запрос — индикатор синий, по окончании зелёный. `copilot-status-led status` (или страница http://127.0.0.1:8787/) показывает события `userPromptSubmitted`, `postToolUse`, `agentStop`.
+1. Запустите приложение (`copilot-led`) и `copilot` в доверенной папке.
+2. В Copilot выполните `/env` — в списке хуков и плагинов должен быть `copilot-led`. Снаружи: `copilot plugin list` — плагин в состоянии `enabled`.
+3. Отправьте запрос — индикатор синий, по окончании зелёный. `copilot-led status` (или страница http://127.0.0.1:8787/) показывает события `userPromptSubmitted`, `postToolUse`, `agentStop`.
 4. Если событий нет — включите подробный лог Copilot: `copilot --log-dir ./copilot-logs --log-level all` и найдите в нём запуски хуков.
 5. На рабочем компьютере хуки плагина может запретить политика компании: управляемая настройка `allowManagedHooksOnly: true` оставляет только хуки из управляемых настроек и из плагинов, включённых политикой (`enabledPlugins`), см. [справочник хуков](https://docs.github.com/en/copilot/reference/hooks-reference). Разрешить хуки может только администратор.
 
@@ -128,11 +128,11 @@ copilot --plugin-dir ./Copilot plugin list   # плагин в разделе "E
 ## Обновление и удаление
 
 ```bash
-copilot plugin marketplace update copilot-status-led          # обновить каталог
-copilot plugin update copilot-status-led@copilot-status-led
-copilot plugin disable copilot-status-led@copilot-status-led  # временно выключить (enable — включить)
-copilot plugin uninstall copilot-status-led@copilot-status-led
-copilot plugin marketplace remove copilot-status-led
+copilot plugin marketplace update copilot-led          # обновить каталог
+copilot plugin update copilot-led@copilot-led
+copilot plugin disable copilot-led@copilot-led  # временно выключить (enable — включить)
+copilot plugin uninstall copilot-led@copilot-led
+copilot plugin marketplace remove copilot-led
 ```
 
 Локальный маркетплейс обновляется через `git pull` в клоне; `uninstall` для него только выключает плагин, файлы остаются на месте.

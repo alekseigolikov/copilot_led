@@ -7,7 +7,7 @@ import tracemalloc
 
 import pytest
 
-from copilot_status_led.server import Handlers, HookServer
+from copilot_led.server import Handlers, HookServer
 
 CHUNKED = b"POST /hook/agentStop HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n"
 
@@ -82,7 +82,7 @@ def test_many_tiny_chunks_take_little_memory(app):
                                     b"2\r\n{}\r\n0\r\n" + b"X-Trailer: 1\r\n" * 100 + b"\r\n"],
                          ids=["body", "trailers"])
 def test_chunked_body_over_the_limits_is_rejected(app, monkeypatch, chunks):
-    monkeypatch.setattr("copilot_status_led.server.MAX_BODY", 10)
+    monkeypatch.setattr("copilot_led.server.MAX_BODY", 10)
     with socket.create_connection(("127.0.0.1", app["port"]), timeout=5) as sock:
         sock.sendall(CHUNKED + chunks)
         assert sock.recv(1024).startswith(b"HTTP/1.1 200 ")
@@ -91,7 +91,7 @@ def test_chunked_body_over_the_limits_is_rejected(app, monkeypatch, chunks):
 
 @pytest.mark.parametrize("rest", [b"X-Slow: ", b"Content-Length: 99\r\n\r\n"], ids=["headers", "body"])
 def test_slow_request_is_cut_off(app, monkeypatch, rest):
-    monkeypatch.setattr("copilot_status_led.server.REQUEST_TIMEOUT", 0.3)
+    monkeypatch.setattr("copilot_led.server.REQUEST_TIMEOUT", 0.3)
     with socket.create_connection(("127.0.0.1", app["port"]), timeout=5) as sock:
         sock.sendall(b"POST /hook/agentStop HTTP/1.1\r\nHost: 127.0.0.1\r\n" + rest)
         start = time.monotonic()
@@ -111,7 +111,7 @@ def test_connections_over_the_limit_are_closed_at_once(monkeypatch, wait_for):
         except ConnectionError:
             return False
 
-    monkeypatch.setattr("copilot_status_led.server.MAX_CONNECTIONS", 2)
+    monkeypatch.setattr("copilot_led.server.MAX_CONNECTIONS", 2)
     hook_server = HookServer(0, Handlers(lambda e, p: None, None, dict)).start()
     try:
         idle = [socket.create_connection(("127.0.0.1", hook_server.port), timeout=5) for _ in range(2)]

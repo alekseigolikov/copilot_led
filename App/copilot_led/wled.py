@@ -41,7 +41,7 @@ HID_PROTOCOL = 1
 HID_SET_LOOK = 0x01
 # WLED effect id -> board effect (0 off, 1 solid, 2 blink, 3 breathe, 4 spinner). Other effects show solid.
 HID_EFFECTS = {0: 1, 1: 2, 2: 3, 47: 4}
-UDEV_RULE = "Device/Digispark/99-copilot-status-led.rules"
+UDEV_RULE = "Device/Digispark/99-copilot-led.rules"
 # Digistump's Windows driver package binds DigiUSB.inf (libusb-win32) to this VID/PID, hiding the board from hidapi.
 HID_DRIVER_HINT = "Windows: remove the DigiUSB driver, see App/README.md"
 # WLED's own access point (WLED-AP) is 4.3.2.1: a public internet address, so it is only used from that Wi-Fi.
@@ -302,7 +302,7 @@ def _load_hid() -> Any:
 def _require_hid() -> Any:
     hid = _load_hid()
     if hid is None:
-        install = "pipx inject copilot-status-led hidapi, or pip install hidapi"
+        install = "pipx inject copilot-led hidapi, or pip install hidapi"
         raise DeviceError(f"USB HID needs the hidapi package: {install}", hint=f"install hidapi: {install}")
     return hid
 

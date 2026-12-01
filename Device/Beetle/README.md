@@ -70,10 +70,10 @@ D10 ──[ 330 Ом ]───────────────────�
   sudo usermod -aG dialout $USER
   ```
 
-- **Работа с приложением.** Без udev‑правил открыть плату сможет только root. Подходят правила Digispark: они выбирают устройство по имени «Copilot Status LED», а оно у обеих плат одно ([99-copilot-status-led.rules](../Digispark/99-copilot-status-led.rules)). Установка (из корня репозитория), затем переподключите плату:
+- **Работа с приложением.** Без udev‑правил открыть плату сможет только root. Подходят правила Digispark: они выбирают устройство по имени «Copilot Status LED», а оно у обеих плат одно ([99-copilot-led.rules](../Digispark/99-copilot-led.rules)). Установка (из корня репозитория), затем переподключите плату:
 
   ```bash
-  sudo cp Device/Digispark/99-copilot-status-led.rules /etc/udev/rules.d/
+  sudo cp Device/Digispark/99-copilot-led.rules /etc/udev/rules.d/
   sudo udevadm control --reload-rules && sudo udevadm trigger
   ```
 
@@ -82,7 +82,7 @@ D10 ──[ 330 Ом ]───────────────────�
 1. Прошивка стартует сразу после подключения (при включении питания загрузчик не ждёт), и кольцо один раз прокручивает тусклую белую «комету» (~1 с) — это самопроверка. Если приложение уже прислало состояние, самопроверка прерывается.
 2. Дальше кольцо показывает то, что прислало приложение. Эффекты плата рисует сама (~50 кадров/с), поэтому приложение отправляет данные только при смене состояния и для надёжности раз в 30 с.
 
-Проверка с приложением: `copilot-status-led ports` покажет найденную плату, `copilot-status-led state working` включит синюю «комету» (подробнее — [App/README.md](../../App/README.md#usb-hid-digispark-beetle)).
+Проверка с приложением: `copilot-led ports` покажет найденную плату, `copilot-led state working` включит синюю «комету» (подробнее — [App/README.md](../../App/README.md#usb-hid-digispark-beetle)).
 
 ### Встроенный светодиод
 
@@ -119,7 +119,7 @@ D10 ──[ 330 Ом ]───────────────────�
 
 - **`pio run -t upload` пишет `the bootloader's serial port did not appear`.** Сбросьте плату (RESET на GND) после сообщения `Reset the board now`; Linux — группа `dialout` (см. [Linux](#linux)). Если загрузчик появился, а avrdude не успел (`programmer is not responding`), сбросьте ещё раз: загрузчик ждёт только 8 с.
 - **Linux: прошивка обрывается ошибкой порта.** Порт загрузчика мог занять ModemManager — повторите прошивку или остановите его на это время: `sudo systemctl stop ModemManager`.
-- **Приложение не находит плату.** Проверьте `copilot-status-led ports`; Linux — udev‑правила (см. [Linux](#linux)); Windows — не забрал ли плату драйвер DigiUSB ([App/README.md](../../App/README.md#решение-проблем)); Windows on ARM и 32‑битный ARM Linux — пакет `hidapi` (см. [App/README.md](../../App/README.md#usb-hid-digispark-beetle)).
+- **Приложение не находит плату.** Проверьте `copilot-led ports`; Linux — udev‑правила (см. [Linux](#linux)); Windows — не забрал ли плату драйвер DigiUSB ([App/README.md](../../App/README.md#решение-проблем)); Windows on ARM и 32‑битный ARM Linux — пакет `hidapi` (см. [App/README.md](../../App/README.md#usb-hid-digispark-beetle)).
 - **Кольцо не светится, нет даже самопроверки.** Провод данных должен идти на DIN (стрелки на кольце показывают от DIN к DOUT), GND платы и кольца соединены, вывод совпадает с `LED_PIN`.
 - **Мерцание или случайные цвета.** Проверьте конденсатор и резистор 330 Ом, укоротите провод данных. Если кольцо вспыхивает только во время прошивки (пока работает загрузчик, выход данных не управляется и ловит помехи), поставьте резистор 10 кОм между DIN и GND.
 
@@ -142,4 +142,4 @@ USB — аппаратный, через ядро Arduino: модуль Pluggabl
 ## Лицензия и USB ID
 
 - Прошивка, как и весь репозиторий, распространяется по GNU GPL v3 ([LICENSE](../../LICENSE)). Это совместимо с лицензиями её частей: ядро Arduino — GNU LGPL v2.1 или более поздняя, вывод на WS2812B основан на light_ws2812 — GNU GPL v2 или более поздняя, его исходный заголовок сохранён в `../Common/src/ws2812.c`.
-- USB ID и строки — те же, что у Digispark: общая пара `16c0:05df` (условия — в [Digispark/README.md](../Digispark/README.md#лицензия-и-usb-id); они разрешают её и для устройств не на V‑USB). Здесь строки задаются в `boards/copilot_beetle.json`: производитель — `vendor`, продукт — `usb_product`. Если меняете производителя, впишите то же значение в `HID_MANUFACTURER` в `App/copilot_status_led/wled.py`, иначе приложение плату не найдёт. Имя продукта «Copilot Status LED» ищут и приложение, и udev‑правила — его лучше не менять.
+- USB ID и строки — те же, что у Digispark: общая пара `16c0:05df` (условия — в [Digispark/README.md](../Digispark/README.md#лицензия-и-usb-id); они разрешают её и для устройств не на V‑USB). Здесь строки задаются в `boards/copilot_beetle.json`: производитель — `vendor`, продукт — `usb_product`. Если меняете производителя, впишите то же значение в `HID_MANUFACTURER` в `App/copilot_led/wled.py`, иначе приложение плату не найдёт. Имя продукта «Copilot Status LED» ищут и приложение, и udev‑правила — его лучше не менять.

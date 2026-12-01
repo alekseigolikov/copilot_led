@@ -57,7 +57,7 @@ class Tray:
             import pystray
 
             self._pystray = pystray
-            self._icon = pystray.Icon("copilot-status-led", icon=self._image(), title=self._title(),
+            self._icon = pystray.Icon("copilot-led", icon=self._image(), title=self._title(),
                                       menu=self._menu())
         except Exception as e:  # noqa: BLE001 - e.g. no display on Linux
             log.warning("System tray is not available (%s); running without an icon", e)

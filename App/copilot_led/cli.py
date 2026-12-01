@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import APP_NAME, __version__, config
 
-log = logging.getLogger("copilot_status_led")
+log = logging.getLogger("copilot_led")
 
 STATE_CHOICES = ("working", "attention", "error", "done", "idle", "clear")
 

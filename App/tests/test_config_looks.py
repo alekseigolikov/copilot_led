@@ -1,8 +1,8 @@
 import codecs
 import json
 
-from copilot_status_led import config
-from copilot_status_led.looks import OFF, color_of, wled_state
+from copilot_led import config
+from copilot_led.looks import OFF, color_of, wled_state
 
 
 def test_settings_file_errors_fall_back_to_defaults(tmp_path):
@@ -26,6 +26,20 @@ def test_settings_file_may_start_with_a_byte_order_mark(tmp_path):
     for data in (codecs.BOM_UTF8 + text.encode("utf-8"), codecs.BOM_UTF16_LE + text.encode("utf-16-le")):
         path.write_bytes(data)
         assert config.load(path, strict=True)["brightness"] == 40
+
+
+def test_settings_folder_of_the_old_name_is_moved(tmp_path, monkeypatch):
+    # The app was called copilot-status-led before.
+    monkeypatch.delenv("COPILOT_LED_HOME", raising=False)
+    monkeypatch.delenv("COPILOT_STATUS_LED_HOME", raising=False)
+    monkeypatch.setattr(config, "_base_dir", lambda: tmp_path)
+    (tmp_path / "copilot-status-led").mkdir()
+    (tmp_path / "copilot-status-led" / "config.json").write_text(json.dumps({"brightness": 40}))
+    assert config.load()["brightness"] == 40
+    assert config.config_path() == tmp_path / "copilot-led" / "config.json"
+    assert not (tmp_path / "copilot-status-led").exists()
+    monkeypatch.setenv("COPILOT_STATUS_LED_HOME", str(tmp_path / "old"))  # the old variable still works
+    assert config.config_dir() == tmp_path / "old"
 
 
 def test_looks_can_be_customized():

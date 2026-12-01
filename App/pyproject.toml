@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "copilot-status-led"
+name = "copilot-led"
 dynamic = ["version"]
 description = "Tray app that shows GitHub Copilot status on an LED ring: WLED (Wi-Fi or USB serial) or a USB HID board (Digispark or Beetle)"
 readme = "README.md"
@@ -22,16 +22,16 @@ dependencies = [
 test = ["pytest>=7"]
 
 [project.scripts]
-copilot-status-led = "copilot_status_led.cli:main"
+copilot-led = "copilot_led.cli:main"
 
 [project.gui-scripts]
-copilot-status-led-tray = "copilot_status_led.cli:main"
+copilot-led-tray = "copilot_led.cli:main"
 
 [tool.setuptools]
-packages = ["copilot_status_led"]
+packages = ["copilot_led"]
 
 [tool.setuptools.dynamic]
-version = { attr = "copilot_status_led.__version__" }
+version = { attr = "copilot_led.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,10 +1,10 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "copilot-status-led",
+  "name": "copilot-led",
   "version": "0.1.0",
   "description": "Shows GitHub Copilot status (working, needs you, done, error) on a WLED LED ring. Sends hook events to the Copilot Status LED tray app on 127.0.0.1:8787.",
   "author": { "name": "alekseigolikov" },
-  "homepage": "https://github.com/alekseigolikov/copilot_status_led",
-  "repository": "https://github.com/alekseigolikov/copilot_status_led",
+  "homepage": "https://github.com/alekseigolikov/copilot_led",
+  "repository": "https://github.com/alekseigolikov/copilot_led",
   "keywords": ["hooks", "status", "led", "wled", "notification"]
 }

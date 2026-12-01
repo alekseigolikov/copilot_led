@@ -4,9 +4,9 @@ import os
 
 import pytest
 
-from copilot_status_led import cli, config
-from copilot_status_led.core import Core
-from copilot_status_led.looks import OFF
+from copilot_led import cli, config
+from copilot_led.core import Core
+from copilot_led.looks import OFF
 
 
 @pytest.fixture
@@ -47,7 +47,7 @@ def test_reload_keeps_settings_if_the_file_is_broken_or_gone(config_file):
 
 
 def test_a_failed_reload_is_retried_but_logged_once(config_file, caplog):
-    caplog.set_level(logging.INFO, logger="copilot_status_led")
+    caplog.set_level(logging.INFO, logger="copilot_led")
     core = make_core(config_file, port=0)
     core._check_config()  # the first housekeeping tick reads the file again: nothing changed
     config_file.write_text('{"brightness": 80')  # half saved
@@ -85,7 +85,7 @@ def test_cli_talks_to_the_running_app(config_file, capsys):
 
 
 def test_ports_lists_hid_boards(config_file, fake_hid, monkeypatch, capsys):
-    monkeypatch.setattr("copilot_status_led.wled.list_serial_ports", lambda: [])
+    monkeypatch.setattr("copilot_led.wled.list_serial_ports", lambda: [])
     fake_hid().add_board(b"/dev/hidraw3")
     assert cli.main(["--config", str(config_file), "ports"]) == 0
     assert capsys.readouterr().out.splitlines() == [
@@ -93,7 +93,7 @@ def test_ports_lists_hid_boards(config_file, fake_hid, monkeypatch, capsys):
     fake_hid(None)
     assert cli.main(["--config", str(config_file), "ports"]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (
-        "USB HID needs the hidapi package: pipx inject copilot-status-led hidapi, or pip install hidapi")
+        "USB HID needs the hidapi package: pipx inject copilot-led hidapi, or pip install hidapi")
     monkeypatch.setattr("sys.platform", "win32")
     fake_hid()
     assert cli.main(["--config", str(config_file), "ports"]) == 0

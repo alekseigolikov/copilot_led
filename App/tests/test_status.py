@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from copilot_status_led.status import ERROR_GRACE_SECONDS, Tracker, event_time
+from copilot_led.status import ERROR_GRACE_SECONDS, Tracker, event_time
 
 
 class Clock:

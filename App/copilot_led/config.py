@@ -32,18 +32,31 @@ DEFAULTS: dict[str, Any] = {
 }
 
 TRANSPORTS = ("auto", "http", "serial", "hid")
+# The app's earlier name: its settings folder is moved to the new one on first use, its variable still works.
+LEGACY_NAME = "copilot-status-led"
+
+
+def _base_dir() -> Path:
+    """The per-user folder that holds the settings folder."""
+    home = Path.home()
+    if sys.platform == "darwin":
+        return home / "Library" / "Application Support"
+    if sys.platform == "win32":
+        return Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
+    return Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
 
 
 def config_dir() -> Path:
-    override = os.environ.get("COPILOT_STATUS_LED_HOME")
+    override = os.environ.get("COPILOT_LED_HOME") or os.environ.get("COPILOT_STATUS_LED_HOME")
     if override:
         return Path(override)
-    home = Path.home()
-    if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / APP_NAME
-    if sys.platform == "win32":
-        return Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming") / APP_NAME
-    return Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / APP_NAME
+    path, legacy = _base_dir() / APP_NAME, _base_dir() / LEGACY_NAME
+    if not path.exists() and legacy.is_dir():
+        try:
+            legacy.rename(path)
+        except OSError:
+            return legacy  # e.g. the old version still runs and keeps its log open (Windows): next time
+    return path
 
 
 def config_path() -> Path:

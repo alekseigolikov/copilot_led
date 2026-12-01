@@ -106,7 +106,7 @@ class _RequestReader(io.RawIOBase):
 
 class _Handler(BaseHTTPRequestHandler):
     server: _Server
-    server_version = f"copilot-status-led/{__version__}"
+    server_version = f"copilot-led/{__version__}"
     protocol_version = "HTTP/1.1"
     timeout = 15  # per socket operation; a whole request has REQUEST_TIMEOUT
 
@@ -280,7 +280,7 @@ td,th{{border:1px solid #ccc;padding:4px 10px;text-align:left}}
 <table><tr><th>State</th><th>Folder</th><th>Detail</th><th>For</th></tr>{rows}</table>
 <h3>Recent events</h3>
 <table><tr><th>When</th><th>Event</th><th>Result</th><th>Session</th></tr>{events}</table>
-<p><small>copilot-status-led {e(__version__)}</small></p>
+<p><small>copilot-led {e(__version__)}</small></p>
 </body></html>"""
 
 

@@ -50,8 +50,8 @@ Copilot CLI или приложение GitHub Copilot
 Нужны: устройство, Python 3.9+ с [pipx](https://pipx.pypa.io/), Copilot CLI.
 
 ```bash
-git clone --recurse-submodules https://github.com/alekseigolikov/copilot_status_led.git
-cd copilot_status_led
+git clone --recurse-submodules https://github.com/alekseigolikov/copilot_led.git
+cd copilot_led
 ```
 
 Подмодуль `Device/WLED` нужен только для сборки своей прошивки WLED. Если клонировали без него: `git submodule update --init --recursive`.
@@ -61,7 +61,7 @@ cd copilot_status_led
 
    ```bash
    pipx install ./App
-   copilot-status-led               # значок в трее
+   copilot-led               # значок в трее
    ```
 
    В меню значка «Test colors» — кольцо по очереди покажет все цвета. Выбор подключения, автозапуск и настройки — [App/README.md](App/README.md).
@@ -69,12 +69,12 @@ cd copilot_status_led
 
    ```bash
    copilot plugin marketplace add .
-   copilot plugin install copilot-status-led@copilot-status-led
+   copilot plugin install copilot-led@copilot-led
    ```
 
    Хуки работают только в доверенной папке: при запуске `copilot` в проекте подтвердите доверие к папке. Установка из GitHub и в приложение GitHub Copilot — [Copilot/README.md](Copilot/README.md).
 
-Проверка: отправьте запрос в `copilot` — кольцо станет синим, после ответа — зелёным. Если нет — `copilot-status-led status` и [решение проблем](App/README.md#решение-проблем).
+Проверка: отправьте запрос в `copilot` — кольцо станет синим, после ответа — зелёным. Если нет — `copilot-led status` и [решение проблем](App/README.md#решение-проблем).
 
 ## Что проверено
 

@@ -1,5 +1,5 @@
 {
-  "name": "copilot-status-led-common",
+  "name": "copilot-led-common",
   "version": "0.1.0",
   "description": "LED effects, HID report format and WS2812B output shared by the Copilot Status LED firmwares (Digispark, Beetle)",
   "platforms": "atmelavr",

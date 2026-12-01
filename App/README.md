@@ -26,35 +26,37 @@
 Из клона репозитория:
 
 ```bash
-git clone https://github.com/alekseigolikov/copilot_status_led.git
-cd copilot_status_led
+git clone https://github.com/alekseigolikov/copilot_led.git
+cd copilot_led
 pipx install ./App
 ```
 
 Обновление: `git pull && pipx install --force ./App`.
 
+С прежней версии `copilot-status-led`: `pipx uninstall copilot-status-led`, установите приложение заново и, если автозапуск был включён, выполните `copilot-led autostart on`. Настройки переносятся сами.
+
 Без клона, прямо из GitHub:
 
 ```bash
-pipx install "git+https://github.com/alekseigolikov/copilot_status_led.git#subdirectory=App"
+pipx install "git+https://github.com/alekseigolikov/copilot_led.git#subdirectory=App"
 ```
 
 pip при этом скачивает и подмодуль `Device/WLED`, поэтому установка из git заметно дольше, чем из клона.
 
-Можно и без pipx: `pip install ./App` в любом venv, запуск — `copilot-status-led` или `python -m copilot_status_led`.
+Можно и без pipx: `pip install ./App` в любом venv, запуск — `copilot-led` или `python -m copilot_led`.
 
 ## Запуск
 
 ```bash
-copilot-status-led                 # то же, что copilot-status-led run: значок в трее
-copilot-status-led --no-tray -v    # без значка, подробный лог в консоль; остановка — Ctrl+C
+copilot-led                 # то же, что copilot-led run: значок в трее
+copilot-led --no-tray -v    # без значка, подробный лог в консоль; остановка — Ctrl+C
 ```
 
-- Windows: `copilot-status-led-tray` запускает приложение без окна консоли.
+- Windows: `copilot-led-tray` запускает приложение без окна консоли.
 - Работает только одна копия: вторая завершится с ошибкой `Cannot listen on 127.0.0.1:8787 (...). Is the app already running?`.
 - При выходе светодиод гасится.
 
-Глобальные опции пишутся **до** команды: `copilot-status-led --port 9000 status`. Они важнее файла настроек и сохраняются при его перечитывании.
+Глобальные опции пишутся **до** команды: `copilot-led --port 9000 status`. Они важнее файла настроек и сохраняются при его перечитывании.
 
 | Опция | Что делает |
 |---|---|
@@ -71,14 +73,14 @@ copilot-status-led --no-tray -v    # без значка, подробный л�
 
 1. Подготовьте устройство: [WLED на ESP8266](../Device/README.md) или своя прошивка на [Digispark](../Device/Digispark/README.md) или [Beetle](../Device/Beetle/README.md).
 2. Запустите приложение и выберите подключение:
-   - **USB (WLED)** — подключите плату кабелем. В режиме `auto` приложение само опрашивает порты с известными USB‑UART‑чипами: CH340, CP210x, FTDI, PL2303, Espressif (имя чипа видно в `copilot-status-led ports`). Другой чип или несколько плат — укажите `serial_port`.
+   - **USB (WLED)** — подключите плату кабелем. В режиме `auto` приложение само опрашивает порты с известными USB‑UART‑чипами: CH340, CP210x, FTDI, PL2303, Espressif (имя чипа видно в `copilot-led ports`). Другой чип или несколько плат — укажите `serial_port`.
    - **Wi‑Fi (WLED)** — по умолчанию проверяются `copilot-led.local`, затем `4.3.2.1` (адрес собственной точки доступа WLED; проверяется, только когда компьютер подключён к её Wi‑Fi). Задайте в WLED mDNS‑имя `copilot-led` (Config → WiFi & Network → mDNS address; в сборке WLED из [Device](../Device/README.md) оно уже задано) или впишите IP платы в `hosts`.
    - **Digispark или Beetle (USB HID)** — см. [ниже](#usb-hid-digispark-beetle).
 3. Проверьте кольцо: меню «Test colors» (каждый цвет на 5 с) или
 
    ```bash
-   copilot-status-led state working                  # синяя «комета»
-   copilot-status-led state clear --session manual   # убрать ручное состояние
+   copilot-led state working                  # синяя «комета»
+   copilot-led state clear --session manual   # убрать ручное состояние
    ```
 
 4. Установите [плагин Copilot](../Copilot/README.md) и при желании включите [автозапуск](#автозапуск).
@@ -97,11 +99,12 @@ sudo usermod -aG dialout "$USER"
 
 | ОС | Путь |
 |---|---|
-| macOS | `~/Library/Application Support/copilot-status-led/config.json` |
-| Windows | `%APPDATA%\copilot-status-led\config.json` |
-| Linux | `~/.config/copilot-status-led/config.json` (или `$XDG_CONFIG_HOME/copilot-status-led/`) |
+| macOS | `~/Library/Application Support/copilot-led/config.json` |
+| Windows | `%APPDATA%\copilot-led\config.json` |
+| Linux | `~/.config/copilot-led/config.json` (или `$XDG_CONFIG_HOME/copilot-led/`) |
 
-- Папку можно переопределить переменной окружения `COPILOT_STATUS_LED_HOME`, файл — опцией `--config`. Рядом с файлом пишется лог `app.log` (до 1 МБ, плюс 2 старых файла).
+- Папку можно переопределить переменной окружения `COPILOT_LED_HOME` (прежнее имя `COPILOT_STATUS_LED_HOME` тоже работает), файл — опцией `--config`. Рядом с файлом пишется лог `app.log` (до 1 МБ, плюс 2 старых файла).
+- Папку прежней версии (`copilot-status-led`) приложение при запуске переименовывает в `copilot-led`.
 - Сам файл не создаётся: пункт меню «Open settings file» создаёт его со значениями по умолчанию и открывает. Можно написать и вручную — только нужные ключи, остальное берётся по умолчанию (вложенные объекты объединяются).
 - Изменения применяются автоматически примерно через секунду; `port` — только после перезапуска. Неверное значение заменяется значением по умолчанию с предупреждением в логе. Если файл не читается (например, ошибка в JSON) или пропал, при запуске берутся значения по умолчанию, а при правке на ходу остаются текущие настройки, пока файл не исправят (тоже с предупреждением в логе).
 - Кодировка — UTF-8 (с BOM или без) или UTF-16 с BOM: годится файл из Блокнота или из Windows PowerShell 5.1.
@@ -171,33 +174,33 @@ sudo usermod -aG dialout "$USER"
 
 | Команда | Что делает |
 |---|---|
-| `copilot-status-led [run]` | запустить приложение |
-| `copilot-status-led status` | состояние запущенного приложения (JSON: сессии, последние события, устройство) |
-| `copilot-status-led state <состояние> [--session ID]` | задать состояние вручную: `working`, `attention`, `error`, `done`, `idle` или `clear` |
-| `copilot-status-led ports` | последовательные порты (`порт<TAB>чип<TAB>описание`; порты с именем чипа опрашиваются автоматически) и платы USB HID — Digispark, Beetle (`путь<TAB>HID<TAB>Copilot Status LED`) |
-| `copilot-status-led autostart on\|off\|status` | автозапуск при входе в систему |
+| `copilot-led [run]` | запустить приложение |
+| `copilot-led status` | состояние запущенного приложения (JSON: сессии, последние события, устройство) |
+| `copilot-led state <состояние> [--session ID]` | задать состояние вручную: `working`, `attention`, `error`, `done`, `idle` или `clear` |
+| `copilot-led ports` | последовательные порты (`порт<TAB>чип<TAB>описание`; порты с именем чипа опрашиваются автоматически) и платы USB HID — Digispark, Beetle (`путь<TAB>HID<TAB>Copilot Status LED`) |
+| `copilot-led autostart on\|off\|status` | автозапуск при входе в систему |
 
-- `state` без `--session` пишет в сессию `manual`. Она живёт как обычная сессия до своего TTL (`attention` — 12 ч), поэтому после проверки уберите её: `copilot-status-led state clear --session manual`.
+- `state` без `--session` пишет в сессию `manual`. Она живёт как обычная сессия до своего TTL (`attention` — 12 ч), поэтому после проверки уберите её: `copilot-led state clear --session manual`.
 - ⚠️ `state clear` без `--session` забывает **все** сессии, включая настоящие сессии Copilot.
 - `status` и `state` обращаются к запущенному приложению; если его нет — код выхода 1 и `The app is not running on port 8787 (...)`.
 
 ## Автозапуск
 
 ```bash
-copilot-status-led autostart on      # или пункт меню «Start at login»
-copilot-status-led autostart status
-copilot-status-led autostart off
+copilot-led autostart on      # или пункт меню «Start at login»
+copilot-led autostart status
+copilot-led autostart off
 ```
 
 Включается со следующего входа в систему.
 
 | ОС | Где |
 |---|---|
-| macOS | LaunchAgent `~/Library/LaunchAgents/io.github.alekseigolikov.copilot-status-led.plist` |
-| Windows | реестр `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, значение `CopilotStatusLED` (через `pythonw.exe`, без окна консоли) |
-| Linux | `~/.config/autostart/copilot-status-led.desktop` |
+| macOS | LaunchAgent `~/Library/LaunchAgents/io.github.alekseigolikov.copilot-led.plist` |
+| Windows | реестр `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, значение `CopilotLED` (через `pythonw.exe`, без окна консоли) |
+| Linux | `~/.config/autostart/copilot-led.desktop` |
 
-Запускается `python -m copilot_status_led` из того же окружения (venv pipx) **без опций командной строки** — все настройки держите в `config.json`. Если переустановили приложение в другое окружение, выполните `autostart on` ещё раз.
+Запускается `python -m copilot_led` из того же окружения (venv pipx) **без опций командной строки** — все настройки держите в `config.json`. Если переустановили приложение в другое окружение, выполните `autostart on` ещё раз. `autostart on` и `off` заодно удаляют запись прежней версии (`copilot-status-led`).
 
 ## Локальный HTTP API
 
@@ -218,25 +221,25 @@ copilot-status-led autostart off
 
 ```bash
 curl -s --noproxy '*' -X POST http://127.0.0.1:8787/hook/userPromptSubmitted -d '{"sessionId":"test"}'
-copilot-status-led state clear --session test
+copilot-led state clear --session test
 ```
 
 ## USB HID (Digispark, Beetle)
 
 Вместо WLED можно использовать плату со своей прошивкой: Digispark ATtiny85 ([Device/Digispark](../Device/Digispark/README.md)) или Beetle ATmega32U4 ([Device/Beetle](../Device/Beetle/README.md)). Для приложения они одинаковы: USB HID‑устройство `16c0:05df` «Copilot Status LED» с одним протоколом; драйверы для работы не нужны.
 
-- Транспорт `hid`; в режиме `auto` такие платы проверяются первыми. Найденные платы показывает `copilot-status-led ports`.
+- Транспорт `hid`; в режиме `auto` такие платы проверяются первыми. Найденные платы показывает `copilot-led ports`.
 - Digispark после подключения ~5 с работает как загрузчик и только потом появляется как «Copilot Status LED»; Beetle появляется сразу.
 - Нужен Python‑пакет `hidapi`. Он ставится вместе с приложением везде, где для него есть готовые сборки; на Windows on ARM и 32‑битном ARM Linux поставьте его сам (будет собираться из исходников):
 
   ```bash
-  pipx inject copilot-status-led hidapi     # или: pip install hidapi — в venv приложения
+  pipx inject copilot-led hidapi     # или: pip install hidapi — в venv приложения
   ```
 
 - Linux: установите udev‑правило, иначе доступ к устройству будет только у root, затем переподключите плату (правило одно для обеих плат):
 
   ```bash
-  sudo cp Device/Digispark/99-copilot-status-led.rules /etc/udev/rules.d/
+  sudo cp Device/Digispark/99-copilot-led.rules /etc/udev/rules.d/
   sudo udevadm control --reload-rules && sudo udevadm trigger
   ```
 
@@ -244,23 +247,23 @@ copilot-status-led state clear --session test
 
 ## Решение проблем
 
-- **Индикатор не реагирует на Copilot.** Выполните `copilot-status-led status`.
+- **Индикатор не реагирует на Copilot.** Выполните `copilot-led status`.
   - `The app is not running` — запустите приложение. Без него хуки молча ничего не делают, Copilot работает как обычно.
   - В `events` нет событий — хуки не срабатывают: проверьте, что плагин установлен и включён, а папка доверенная ([Copilot/README.md](../Copilot/README.md#проверка)).
   - Windows: событий нет, хотя плагин включён и папка доверенная, — выполните в PowerShell `$ExecutionContext.SessionState.LanguageMode`. Хукам нужен `FullLanguage`. Режим `ConstrainedLanguage` включают политики компании (например, AppLocker или WDAC). В нём запрещены вызовы .NET, на которых построены хуки, поэтому на этом компьютере хуки молча ничего не делают. Исправить это может только администратор — попросите исключение из политики.
   - События есть, но `"connected": false` в `device` — см. следующий пункт.
-- **`LED: not connected`.** Причина — в `device.error` (`copilot-status-led status`) и в `app.log`; для частых проблем с платами USB HID краткая подсказка видна и в меню: `LED: not connected (<подсказка>)`.
+- **`LED: not connected`.** Причина — в `device.error` (`copilot-led status`) и в `app.log`; для частых проблем с платами USB HID краткая подсказка видна и в меню: `LED: not connected (<подсказка>)`.
   - Wi‑Fi: открывается ли в браузере `http://copilot-led.local/` или IP платы; та же ли сеть; не мешает ли VPN. При необходимости впишите IP в `hosts`.
-  - USB: виден ли порт в `copilot-status-led ports` и есть ли у него имя чипа (если нет — задайте `serial_port`). WLED должна ответить на запрос версии за ~6 с (115200 бод).
+  - USB: виден ли порт в `copilot-led ports` и есть ли у него имя чипа (если нет — задайте `serial_port`). WLED должна ответить на запрос версии за ~6 с (115200 бод).
   - Платы USB HID (см. [выше](#usb-hid-digispark-beetle)): `install hidapi: …` (только при `"transport": "hid"`, в режиме `auto` HID без `hidapi` просто пропускается) — установите `hidapi`; `no USB permission: install the udev rule` (Linux) — udev‑правило; `firmware protocol N is not supported` — версии приложения и прошивки не совместимы, обновите отстающее.
-  - Windows: плата подключена, но `copilot-status-led ports` пишет `No USB HID boards (Digispark, Beetle) found`, а в Диспетчере устройств она в разделе «libusb-win32 devices» под именем DigiUSB. Её забрал драйвер DigiUSB, который ставит `Install Drivers.exe` из Digistump Drivers, — с ним Windows не видит плату как HID. Удалите этот драйвер в PowerShell от имени администратора и переподключите плату (драйвер загрузчика Digispark останется):
+  - Windows: плата подключена, но `copilot-led ports` пишет `No USB HID boards (Digispark, Beetle) found`, а в Диспетчере устройств она в разделе «libusb-win32 devices» под именем DigiUSB. Её забрал драйвер DigiUSB, который ставит `Install Drivers.exe` из Digistump Drivers, — с ним Windows не видит плату как HID. Удалите этот драйвер в PowerShell от имени администратора и переподключите плату (драйвер загрузчика Digispark останется):
 
     ```powershell
     Get-WindowsDriver -Online | Where-Object OriginalFileName -like '*\digiusb.inf' | ForEach-Object { pnputil /delete-driver $_.Driver /uninstall /force }
     ```
 
   - После исправления — «Reconnect LED» в меню.
-- **`Cannot listen on 127.0.0.1:8787 ... Is the app already running?`** Приложение уже запущено (значок, `copilot-status-led status`) или порт занят другой программой: `lsof -iTCP:8787 -sTCP:LISTEN` (macOS/Linux), `netstat -ano | findstr :8787` (Windows).
+- **`Cannot listen on 127.0.0.1:8787 ... Is the app already running?`** Приложение уже запущено (значок, `copilot-led status`) или порт занят другой программой: `lsof -iTCP:8787 -sTCP:LISTEN` (macOS/Linux), `netstat -ano | findstr :8787` (Windows).
 - **Последовательный порт занят или нет доступа.** Закройте программы, которые держат порт (Serial Monitor в Arduino IDE/PlatformIO, esptool). Linux — группа `dialout`/`uucp`, см. [первую настройку](#первая-настройка).
 - **В Linux у значка нет меню.** Не найдены PyGObject/AppIndicator, см. [требования](#требования). Выйти можно через Ctrl+C в терминале или завершив процесс.
 - **Настройки не применились.** Смотрите `app.log`: неверные значения заменяются значениями по умолчанию; `port` применяется только после перезапуска.

@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from copilot_status_led import config
-from copilot_status_led.core import Core
+from copilot_led import config
+from copilot_led.core import Core
 
 
 class FakeIcon:
@@ -22,7 +22,7 @@ class FakeIcon:
 def tray(tmp_path, monkeypatch):
     monkeypatch.setenv("PYSTRAY_BACKEND", "dummy")
     pystray = pytest.importorskip("pystray")
-    from copilot_status_led.tray import Tray
+    from copilot_led.tray import Tray
 
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"transport": "http", "hosts": []}))

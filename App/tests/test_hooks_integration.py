@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from copilot_status_led import DEFAULT_PORT
-from copilot_status_led.server import Handlers, HookServer
+from copilot_led import DEFAULT_PORT
+from copilot_led.server import Handlers, HookServer
 
 HOOKS_FILE = Path(__file__).resolve().parents[2] / "Copilot" / "com.github.copilot" / "hooks" / "hooks.json"
 SHELLS = {"bash": ["bash", "-c"], "powershell": ["pwsh", "-NoProfile", "-NonInteractive", "-Command"]}

@@ -89,7 +89,7 @@ esptool -p COM5 write-flash 0x0 WLED_16.0.1_ESP8266.bin
 | `serial` | USB: тот же JSON в порт платы, 115200 бод | порты с чипами CH340, CP210x, FTDI, PL2303, Espressif; другой чип — укажите `serial_port` |
 | `auto` (по умолчанию) | первое найденное | USB HID (Digispark, Beetle) → WLED по USB → WLED по Wi‑Fi |
 
-`copilot-status-led ports` покажет порты и их чипы. В меню значка строка «LED: …» показывает, к чему подключено приложение; «Reconnect LED» запускает поиск заново.
+`copilot-led ports` покажет порты и их чипы. В меню значка строка «LED: …» показывает, к чему подключено приложение; «Reconnect LED» запускает поиск заново.
 
 ## Три режима подключения
 
@@ -193,6 +193,6 @@ pio run -e copilot_led -t upload        # порт явно: --upload-port COM5
 
 Приложение не находит плату:
 
-- По USB: в `copilot-status-led ports` нет порта — кабель без данных или нет драйвера CH340/CP210x; у порта нет имени чипа — укажите `serial_port`; порт занят монитором порта или вкладкой установщика — закройте их. Linux: группа `dialout` ([App/README.md](../App/README.md#первая-настройка)); в Ubuntu порт CH340 может сразу пропадать из‑за пакета `brltty` — `sudo apt remove brltty`.
+- По USB: в `copilot-led ports` нет порта — кабель без данных или нет драйвера CH340/CP210x; у порта нет имени чипа — укажите `serial_port`; порт занят монитором порта или вкладкой установщика — закройте их. Linux: группа `dialout` ([App/README.md](../App/README.md#первая-настройка)); в Ubuntu порт CH340 может сразу пропадать из‑за пакета `brltty` — `sudo apt remove brltty`.
 - По Wi‑Fi: откройте `http://copilot-led.local` или IP платы в браузере. Не открывается — впишите IP в `hosts`; проверьте, что сеть 2,4 ГГц и не гостевая (гостевые изолируют устройства).
-- Затем «Reconnect LED» в меню значка или `copilot-status-led status`; остальное — [App/README.md](../App/README.md#решение-проблем).
+- Затем «Reconnect LED» в меню значка или `copilot-led status`; остальное — [App/README.md](../App/README.md#решение-проблем).

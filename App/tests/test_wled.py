@@ -8,9 +8,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from copilot_status_led import wled
-from copilot_status_led.looks import OFF, wled_state
-from copilot_status_led.wled import (HID_DRIVER_HINT, DeviceError, DeviceWorker, HidTransport, HttpTransport,
+from copilot_led import wled
+from copilot_led.looks import OFF, wled_state
+from copilot_led.wled import (HID_DRIVER_HINT, DeviceError, DeviceWorker, HidTransport, HttpTransport,
                                      NotWledError, SerialTransport, hid_report, list_hid_devices)
 
 
@@ -331,12 +331,12 @@ def test_hid_permission_error_explains_the_udev_rule(fake_hid, monkeypatch, wait
     worker.start()
     try:
         assert wait_for(lambda: worker.status["hint"] == "no USB permission: install the udev rule")
-        assert "Install the udev rule Device/Digispark/99-copilot-status-led.rules" in worker.status["error"]
+        assert "Install the udev rule Device/Digispark/99-copilot-led.rules" in worker.status["error"]
     finally:
         worker.stop()
 
 
-INSTALL_HIDAPI = "pipx inject copilot-status-led hidapi, or pip install hidapi"
+INSTALL_HIDAPI = "pipx inject copilot-led hidapi, or pip install hidapi"
 
 
 @pytest.mark.parametrize("mode, style, platform, error, hint", [

@@ -7,9 +7,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-LABEL = "io.github.alekseigolikov.copilot-status-led"
+LABEL = "io.github.alekseigolikov.copilot-led"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-RUN_VALUE = "CopilotStatusLED"
+RUN_VALUE = "CopilotLED"
+# The entries of the app's earlier name, copilot-status-led: removed when autostart is turned on or off.
+LEGACY_LABEL = "io.github.alekseigolikov.copilot-status-led"
+LEGACY_RUN_VALUE = "CopilotStatusLED"
 
 
 def command(executable: str | None = None, platform: str = sys.platform) -> list[str]:
@@ -19,14 +22,15 @@ def command(executable: str | None = None, platform: str = sys.platform) -> list
         pythonw = Path(exe).with_name("pythonw.exe")
         if pythonw.exists():
             exe = str(pythonw)
-    return [exe, "-m", "copilot_status_led"]
+    return [exe, "-m", "copilot_led"]
 
 
-def _file(platform: str, home: Path | None) -> Path:
+def _file(platform: str, home: Path | None, legacy: bool = False) -> Path:
     if platform == "darwin":
-        return (home or Path.home()) / "Library" / "LaunchAgents" / f"{LABEL}.plist"
+        label = LEGACY_LABEL if legacy else LABEL
+        return (home or Path.home()) / "Library" / "LaunchAgents" / f"{label}.plist"
     config_home = home / ".config" if home else Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return config_home / "autostart" / "copilot-status-led.desktop"
+    return config_home / "autostart" / ("copilot-status-led.desktop" if legacy else "copilot-led.desktop")
 
 
 def _desktop_quote(arg: str) -> str:
@@ -77,26 +81,32 @@ def enable(platform: str = sys.platform, home: Path | None = None, executable: s
 
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
             winreg.SetValueEx(key, RUN_VALUE, 0, winreg.REG_SZ, subprocess.list2cmdline(cmd))
-        return
-    path = _file(platform, home)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if platform == "darwin":
-        path.write_bytes(launch_agent(cmd))
     else:
-        path.write_text(desktop_entry(cmd), encoding="utf-8")
+        path = _file(platform, home)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if platform == "darwin":
+            path.write_bytes(launch_agent(cmd))
+        else:
+            path.write_text(desktop_entry(cmd), encoding="utf-8")
+    _remove(platform, home, legacy=True)
 
 
 def disable(platform: str = sys.platform, home: Path | None = None) -> None:
+    for legacy in (False, True):
+        _remove(platform, home, legacy)
+
+
+def _remove(platform: str, home: Path | None, legacy: bool) -> None:
     if platform == "win32":
         import winreg
 
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
-                winreg.DeleteValue(key, RUN_VALUE)
+                winreg.DeleteValue(key, LEGACY_RUN_VALUE if legacy else RUN_VALUE)
         except FileNotFoundError:
             pass
         return
     try:
-        _file(platform, home).unlink()
+        _file(platform, home, legacy).unlink()
     except FileNotFoundError:
         pass
