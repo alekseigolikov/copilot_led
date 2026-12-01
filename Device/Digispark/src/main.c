@@ -5,7 +5,8 @@
  * 8-byte feature report; the effects are rendered here. See README.md for
  * the protocol.
  *
- * License: GNU GPL v2 or v3 (V-USB), see lib/usbdrv/License.txt.
+ * License: GNU GPL v3, see LICENSE in the repository root (V-USB itself is
+ * GPL v2 or v3, see lib/usbdrv/License.txt).
  */
 #include <avr/interrupt.h>
 #include <avr/io.h>

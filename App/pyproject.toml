@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,7 @@ name = "copilot-status-led"
 dynamic = ["version"]
 description = "Tray app that shows GitHub Copilot status on an LED ring: WLED (Wi-Fi or USB serial) or a Digispark USB HID board"
 readme = "README.md"
+license = "GPL-3.0-only"
 requires-python = ">=3.9"
 dependencies = [
     "pyserial>=3.5",

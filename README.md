@@ -85,7 +85,8 @@ cd copilot_status_led
 
 ## Лицензия
 
-Лицензия проекта пока не выбрана. У сторонних компонентов свои лицензии:
+[GNU GPL v3.0](LICENSE). У сторонних компонентов свои лицензии:
 
-- WLED (подмодуль `Device/WLED`) — EUPL v1.2 или более поздняя ([LICENSE](https://github.com/wled/WLED/blob/v16.0.1/LICENSE));
-- V-USB (USB‑стек прошивки Digispark) — GNU GPL v2/v3; это нужно учесть при выборе лицензии для прошивки Digispark.
+- WLED (подмодуль `Device/WLED`, отдельный репозиторий) — EUPL v1.2 или более поздняя ([LICENSE](https://github.com/wled/WLED/blob/v16.0.1/LICENSE));
+- V-USB (USB‑стек прошивки Digispark, `Device/Digispark/lib/usbdrv`) — GNU GPL v2 или v3, здесь используется по v3;
+- light_ws2812 (основа `Device/Digispark/src/ws2812.c`) — GNU GPL v2 или более поздняя.
