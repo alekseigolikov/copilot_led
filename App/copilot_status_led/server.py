@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import html
+import io
 import json
 import logging
 import re
+import socket
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
 from urllib.parse import unquote, urlsplit
@@ -16,7 +19,11 @@ from .looks import LABELS
 
 log = logging.getLogger(__name__)
 
-MAX_BODY = 32 * 1024 * 1024
+# Whole hook payloads from other clients are mostly well under 1 MiB. Parsing JSON can take ~25 times
+# the body size (e.g. a body of empty lists), so this also caps the memory one request costs.
+MAX_BODY = 8 * 1024 * 1024
+MAX_CONNECTIONS = 32  # each one takes a thread
+REQUEST_TIMEOUT = 10.0  # to receive a whole request, counted from when the server starts waiting for it
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 
 
@@ -42,7 +49,26 @@ class _Server(ThreadingHTTPServer):
 
     def __init__(self, address: tuple[str, int], handlers: Handlers):
         self.handlers = handlers
+        self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__(address, _Handler)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        # Close new connections at once while all slots are taken, rather than queue them up.
+        if not self._slots.acquire(blocking=False):
+            log.warning("Too many connections, closing the one from %s", client_address)
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
     def handle_error(self, request: Any, client_address: Any) -> None:
         # Hook clients are short-lived processes that may drop the connection abruptly.
@@ -57,11 +83,43 @@ class _BodyError(Exception):
     pass
 
 
+class _RequestReader(io.RawIOBase):
+    """A connection's input: reads fail once the deadline for the current request has passed."""
+
+    def __init__(self, sock: socket.socket, timeout: float):
+        self._sock, self._timeout = sock, timeout
+        self.deadline = 0.0
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("request not received in time")
+        self._sock.settimeout(min(remaining, self._timeout))
+        try:
+            return self._sock.recv_into(buffer)
+        finally:
+            self._sock.settimeout(self._timeout)
+
+
 class _Handler(BaseHTTPRequestHandler):
     server: _Server
     server_version = f"copilot-status-led/{__version__}"
     protocol_version = "HTTP/1.1"
-    timeout = 15  # drop idle keep-alive connections
+    timeout = 15  # per socket operation; a whole request has REQUEST_TIMEOUT
+
+    def setup(self) -> None:
+        super().setup()
+        self.rfile.close()
+        self._reader = _RequestReader(self.connection, self.timeout)
+        self.rfile = io.BufferedReader(self._reader)
+
+    def handle_one_request(self) -> None:
+        # Per-read socket timeouts alone would let a client that sends a byte now and then hold the thread.
+        self._reader.deadline = time.monotonic() + REQUEST_TIMEOUT
+        super().handle_one_request()
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
         log.debug("%s - %s", self.address_string(), format % args)
@@ -95,7 +153,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _read_body(self) -> bytes:
         if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
-            chunks, total = [], 0
+            body = bytearray()
             while True:
                 size_line = self.rfile.readline(1024)
                 if not size_line:
@@ -106,17 +164,17 @@ class _Handler(BaseHTTPRequestHandler):
                     raise _BodyError("invalid chunk size")
                 size = int(size_text, 16)
                 if size == 0:
-                    while self.rfile.readline(1024) not in (b"\r\n", b"\n", b""):
-                        pass
-                    return b"".join(chunks)
-                total += size
-                if total > MAX_BODY:
+                    for _ in range(32):  # trailer fields are ignored: allow a few short lines
+                        if self.rfile.readline(1024) in (b"\r\n", b"\n", b""):
+                            return bytes(body)
+                    raise _BodyError("too many trailer lines")
+                if len(body) + size > MAX_BODY:
                     raise _BodyError("body too large")
                 chunk = self.rfile.read(size)
                 self.rfile.readline(1024)
                 if len(chunk) < size:
                     raise _BodyError("truncated chunked body")
-                chunks.append(chunk)
+                body += chunk
         length = int(self.headers.get("Content-Length") or 0)
         if length > MAX_BODY:
             raise _BodyError("body too large")

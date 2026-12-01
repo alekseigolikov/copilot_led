@@ -1,9 +1,9 @@
 """Runs the real hook commands from the Copilot plugin against the app's server."""
 import json
+import re
 import shutil
 import socket
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -40,39 +40,29 @@ def hook_entries():
     return [(event, entry) for event, entries in hooks.items() for entry in entries]
 
 
-def run_hook(shell, entry, payload):
+def run_hook(shell, entry, payload, port):
+    # The commands target the app's port; a test server on another port doesn't collide with a running app.
+    command, count = re.subn(rf"\b{DEFAULT_PORT}\b", str(port), entry[shell])
+    assert count, f"no port {DEFAULT_PORT} to replace in the {shell} command"
     if shutil.which(SHELLS[shell][0]) is None or (shell == "bash" and shutil.which("curl") is None):
         pytest.skip(f"{SHELLS[shell][0]} is not available")
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")  # as Copilot sends it: raw UTF-8
-    return subprocess.run([*SHELLS[shell], entry[shell]], input=data, capture_output=True, timeout=entry["timeoutSec"])
-
-
-def port_is_free():
-    with socket.socket() as s:
-        if sys.platform != "win32":  # same as the app's server: ignore TIME_WAIT leftovers
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            s.bind(("127.0.0.1", DEFAULT_PORT))
-        except OSError:
-            return False
-    return True
+    return subprocess.run([*SHELLS[shell], command], input=data, capture_output=True, timeout=entry["timeoutSec"])
 
 
 @pytest.fixture
-def received():
-    if not port_is_free():
-        pytest.skip(f"port {DEFAULT_PORT} is in use")
+def app():
     events = []
-    server = HookServer(DEFAULT_PORT, Handlers(lambda e, p: events.append((e, p)), None, dict))
-    server.start()
-    yield events
+    server = HookServer(0, Handlers(lambda e, p: events.append((e, p)), None, dict)).start()
+    yield server.port, events
     server.stop()
 
 
 @pytest.mark.parametrize("shell", SHELLS)
 @pytest.mark.parametrize("event, entry", hook_entries(), ids=[e for e, _ in hook_entries()])
-def test_hook_posts_only_the_fields_the_app_uses(received, shell, event, entry):
-    result = run_hook(shell, entry, PAYLOAD)
+def test_hook_posts_only_the_fields_the_app_uses(app, shell, event, entry):
+    port, received = app
+    result = run_hook(shell, entry, PAYLOAD, port)
     # A failing preToolUse hook would deny the tool call, and any output is parsed by Copilot.
     assert (result.returncode, result.stdout) == (0, b"")
     assert received[-1] == (event, FORWARDED)
@@ -80,8 +70,8 @@ def test_hook_posts_only_the_fields_the_app_uses(received, shell, event, entry):
 
 @pytest.mark.parametrize("shell", SHELLS)
 def test_hook_is_silent_when_the_app_is_not_running(shell):
-    if not port_is_free():
-        pytest.skip(f"port {DEFAULT_PORT} is in use")
     event, entry = next(item for item in hook_entries() if item[0] == "preToolUse")
-    result = run_hook(shell, entry, {"sessionId": "s1", "toolName": "ask_user"})
+    with socket.socket() as closed:  # bound but not listening: connections are refused
+        closed.bind(("127.0.0.1", 0))
+        result = run_hook(shell, entry, {"sessionId": "s1", "toolName": "ask_user"}, closed.getsockname()[1])
     assert (result.returncode, result.stdout) == (0, b"")
