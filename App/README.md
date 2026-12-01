@@ -247,6 +247,7 @@ copilot-status-led state clear --session test
 - **Индикатор не реагирует на Copilot.** Выполните `copilot-status-led status`.
   - `The app is not running` — запустите приложение. Без него хуки молча ничего не делают, Copilot работает как обычно.
   - В `events` нет событий — хуки не срабатывают: проверьте, что плагин установлен и включён, а папка доверенная ([Copilot/README.md](../Copilot/README.md#проверка)).
+  - Windows: событий нет, хотя плагин включён и папка доверенная, — выполните в PowerShell `$ExecutionContext.SessionState.LanguageMode`. Хукам нужен `FullLanguage`. Режим `ConstrainedLanguage` включают политики компании (например, AppLocker или WDAC). В нём запрещены вызовы .NET, на которых построены хуки, поэтому на этом компьютере хуки молча ничего не делают. Исправить это может только администратор — попросите исключение из политики.
   - События есть, но `"connected": false` в `device` — см. следующий пункт.
 - **`LED: not connected`.** Причина — в `device.error` (`copilot-status-led status`) и в `app.log`; для частых проблем с платами USB HID краткая подсказка видна и в меню: `LED: not connected (<подсказка>)`.
   - Wi‑Fi: открывается ли в браузере `http://copilot-led.local/` или IP платы; та же ли сеть; не мешает ли VPN. При необходимости впишите IP в `hosts`.
