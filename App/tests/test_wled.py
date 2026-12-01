@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import os
 import select
@@ -97,6 +98,25 @@ def serial_wled():
     device.close()
 
 
+@pytest.fixture
+def serial_boards(monkeypatch):
+    """Fakes probing serial ports: set answers[port] to "wled", "silent" (another board) or "busy".
+
+    Returns (answers, probed), probed listing the ports in the order they were probed."""
+    answers, probed = {}, []
+
+    def connect(self, boot_wait=6.0):
+        probed.append(self.port)
+        if answers[self.port] == "silent":
+            raise NotWledError(f"{self.port}: no answer from WLED")
+        if answers[self.port] == "busy":
+            raise DeviceError(f"{self.port}: Access is denied")
+        return self.description
+
+    monkeypatch.setattr(SerialTransport, "connect", connect)
+    return answers, probed
+
+
 def test_http_transport(http_wled):
     transport = HttpTransport(f"http://{http_wled.host}/")
     assert transport.connect() == f"Ring 0.16.0 at {http_wled.host} (Wi-Fi)"
@@ -166,29 +186,94 @@ def test_wled_ap_is_probed_only_from_its_wifi(monkeypatch, local, on_ap):
     assert ("4.3.2.1: skipped, not connected to the WLED-AP Wi-Fi" in worker.status["error"]) != on_ap
 
 
-def test_only_ports_without_wled_are_not_probed_again(monkeypatch):
-    answers = {"/dev/ttyUSB0": "silent", "/dev/ttyUSB1": "busy", "/dev/ttyUSB2": "wled"}
-    probed = []
+@pytest.mark.parametrize("then", ["update", "quit"])
+def test_wled_ap_is_left_alone_after_leaving_its_wifi(monkeypatch, http_wled, wait_for, then):
+    # 127.0.0.0/24 stands in for WLED-AP's 4.3.2.0/24: from another Wi-Fi, 4.3.2.1 is on the internet.
+    local, target = "127.0.0.9", {"on": True}
+    monkeypatch.setattr(wled, "WLED_AP_NETWORK", ipaddress.ip_network("127.0.0.0/24"))
+    monkeypatch.setattr(wled, "_local_address", lambda address: local)
+    worker = DeviceWorker(lambda: target, {"transport": "http", "hosts": [http_wled.host]})
+    worker.start()
+    try:
+        assert wait_for(lambda: http_wled.states == [{"on": True}])
+        local = "10.20.30.40"  # e.g. the laptop joined the office Wi-Fi
+        if then == "update":
+            target = {"on": True, "bri": 5}
+            worker.wake()
+            assert wait_for(lambda: "not connected to the WLED-AP Wi-Fi" in worker.status["error"])
+            assert not worker.status["connected"]
+    finally:
+        worker.stop()  # turns the ring off if still connected
+    assert http_wled.states == [{"on": True}]
 
-    def connect(self, boot_wait=6.0):
-        probed.append(self.port)
-        if answers[self.port] == "silent":
-            raise NotWledError(f"{self.port}: no answer from WLED")
-        if answers[self.port] == "busy":
-            raise DeviceError(f"{self.port}: Access is denied")
-        return self.description
 
-    monkeypatch.setattr(SerialTransport, "connect", connect)
+def test_only_ports_without_wled_are_not_probed_again(serial_boards):
+    answers, probed = serial_boards
+    answers.update({"/dev/ttyUSB0": "silent", "/dev/ttyUSB1": "busy", "/dev/ttyUSB2": "wled"})
     ports = [{"device": name, "chip": "CH340"} for name in answers]
     worker = DeviceWorker(lambda: OFF, {"transport": "serial"}, list_ports_fn=lambda: ports)
     worker._discover()
     assert probed == list(answers) and worker.status["transport"] == "serial"
     worker._disconnect("/dev/ttyUSB2: WLED stopped answering")
-    answers["/dev/ttyUSB2"] = "silent"  # still rebooting
+    answers["/dev/ttyUSB2"] = "silent"  # rebooting, or another board got the port's name
+    probed.clear()
+    for _ in range(wled.LAST_SERIAL_PROBES + 1):
+        worker._discover()
+    # WLED's last port gets a few probes; the busy one is always retried.
+    assert probed == ["/dev/ttyUSB1", "/dev/ttyUSB2"] * wled.LAST_SERIAL_PROBES + ["/dev/ttyUSB1"]
+
+
+def test_last_wled_port_is_forgotten_when_it_disappears(serial_boards):
+    answers, probed = serial_boards
+    answers["COM3"] = "wled"
+    ports = [{"device": "COM3", "chip": "CH340"}]
+    worker = DeviceWorker(lambda: OFF, {"transport": "serial"}, list_ports_fn=lambda: ports)
+    worker._discover()
+    worker._disconnect("COM3: WLED stopped answering")
+    ports.clear()  # unplugged
+    worker._discover()
+    ports.append({"device": "COM3", "chip": "CP210x"})  # another board got the name
+    answers["COM3"] = "silent"
     probed.clear()
     worker._discover()
     worker._discover()
-    assert probed == ["/dev/ttyUSB1", "/dev/ttyUSB2"] * 2
+    assert probed == ["COM3"]
+
+
+def test_missed_probes_start_over_when_wled_answers_or_on_reconnect(serial_boards):
+    answers, probed = serial_boards
+    worker = DeviceWorker(lambda: OFF, {"transport": "serial"},
+                          list_ports_fn=lambda: [{"device": "COM3", "chip": "CH340"}])
+    tries = wled.LAST_SERIAL_PROBES
+
+    def probes(answer, rounds=1):
+        answers["COM3"] = answer
+        probed.clear()
+        for _ in range(rounds):
+            worker._disconnect("")
+            worker._discover()
+        return len(probed)
+
+    assert probes("wled") == 1
+    assert probes("silent", tries - 1) == tries - 1  # rebooting
+    assert probes("wled") == 1 and worker.status["connected"]
+    assert probes("silent", tries + 1) == tries
+    probed.clear()
+    worker.reconnect()  # e.g. "Reconnect LED"
+    worker._step()
+    for _ in range(tries):
+        worker._discover()
+    assert len(probed) == tries
+
+
+def test_reconnecting_turns_the_old_device_off(http_wled):
+    # E.g. another WLED in the settings: the old ring would keep showing the last state.
+    worker = DeviceWorker(lambda: {"on": True}, {"transport": "http", "hosts": [http_wled.host]})
+    worker._step()
+    worker.update_settings({"transport": "http", "hosts": []})
+    worker._step()
+    assert http_wled.states == [{"on": True}, OFF] and not worker.status["connected"]
+
 
 @pytest.mark.parametrize("state, report", [
     ("working", [1, 4, 0, 80, 255, 120, 160, 0]),  # spinner

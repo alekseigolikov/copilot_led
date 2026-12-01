@@ -30,6 +30,8 @@ log = logging.getLogger(__name__)
 USB_UART_CHIPS = {0x1A86: "CH340", 0x10C4: "CP210x", 0x0403: "FTDI", 0x067B: "PL2303", 0x303A: "Espressif"}
 RESEND_SECONDS = 30.0
 RETRY_SECONDS = 10.0
+# Probes without an answer before the port WLED was last attached on is rejected like any other port.
+LAST_SERIAL_PROBES = 3
 
 # USB HID board (Device/Digispark, Device/Beetle). V-USB's shared VID/PID, so the strings identify our firmware.
 HID_VID, HID_PID = 0x16C0, 0x05DF
@@ -42,7 +44,7 @@ HID_EFFECTS = {0: 1, 1: 2, 2: 3, 47: 4}
 UDEV_RULE = "Device/Digispark/99-copilot-status-led.rules"
 # Digistump's Windows driver package binds DigiUSB.inf (libusb-win32) to this VID/PID, hiding the board from hidapi.
 HID_DRIVER_HINT = "Windows: remove the DigiUSB driver, see App/README.md"
-# WLED's own access point (WLED-AP) is 4.3.2.1: a public internet address, so it is only probed from that Wi-Fi.
+# WLED's own access point (WLED-AP) is 4.3.2.1: a public internet address, so it is only used from that Wi-Fi.
 WLED_AP_NETWORK = ipaddress.ip_network("4.3.2.0/24")
 
 
@@ -97,6 +99,9 @@ class HttpTransport:
         return local is None or ipaddress.ip_address(local) not in WLED_AP_NETWORK
 
     def _request(self, path: str, data: bytes | None = None) -> bytes:
+        # Checked every time: once this computer joins another Wi-Fi, 4.3.2.1 is reached over the internet.
+        if self.off_wled_ap():
+            raise DeviceError(f"{self.host}: not connected to the WLED-AP Wi-Fi")
         headers = {"Content-Type": "application/json"} if data is not None else {}
         request = urllib.request.Request(f"http://{self.host}{path}", data=data, headers=headers)
         try:
@@ -439,8 +444,10 @@ class DeviceWorker(threading.Thread):
         # Ports that didn't answer like WLED. Not probed again (opening a port can reset other boards)
         # until they are unplugged or the user asks to reconnect. Busy ports are retried.
         self._rejected: set[str] = set()
-        # The serial port WLED was last attached on: never rejected, so a rebooting WLED is found again.
+        # The serial port WLED was last attached on gets a few probes before it is rejected: a rebooting WLED
+        # may miss one. Forgotten when the port disappears, as another board may get its name.
         self._last_serial = ""
+        self._last_serial_misses = 0
         self._hid_skipped = ""
         self._status_lock = threading.Lock()
         self._status = {"connected": False, "description": "", "error": "", "hint": "", "transport": "",
@@ -489,17 +496,17 @@ class DeviceWorker(threading.Thread):
             except Exception:  # noqa: BLE001 - keep the worker alive whatever happens
                 log.exception("Device worker error")
             self._wake.wait(1.0)
+        self._turn_off()
         if self._transport is not None:
-            try:
-                self._transport.send(OFF)
-            except DeviceError:
-                pass
             self._transport.close()
 
     def _step(self) -> None:
         if self._reconnect:
             self._reconnect = False
             self._rejected.clear()
+            self._last_serial_misses = 0
+            # The new settings may point to another device; the old one would keep showing the last state.
+            self._turn_off()
             self._disconnect("")
             self._next_discovery = 0.0
         if self._transport is None:
@@ -564,6 +571,8 @@ class DeviceWorker(threading.Thread):
                 found = [p for p in self._list_ports() if p.get("chip")]
                 present = {p["device"] for p in found}
                 self._rejected &= present
+                if self._last_serial not in present:
+                    self._last_serial, self._last_serial_misses = "", 0
                 ports = [d for d in sorted(present) if d not in self._rejected]
                 if mode == "serial" and not ports:
                     errors.append("no USB serial WLED device found")
@@ -573,7 +582,7 @@ class DeviceWorker(threading.Thread):
                     transport.connect()
                 except NotWledError as e:
                     errors.append(str(e))
-                    if not fixed and port != self._last_serial:
+                    if not fixed and not self._keep_probing(port):
                         self._rejected.add(port)
                     continue
                 except DeviceError as e:
@@ -600,14 +609,27 @@ class DeviceWorker(threading.Thread):
         self._set_status(connected=False, description="", error=error, hint=next(filter(None, hints), ""),
                          transport="", web_url=None)
 
+    def _keep_probing(self, port: str) -> bool:
+        """After a probe without WLED's answer: True for WLED's last port until it has missed a few."""
+        if port != self._last_serial:
+            return False
+        self._last_serial_misses += 1
+        return self._last_serial_misses < LAST_SERIAL_PROBES
+
     def _attach(self, transport: Any) -> None:
         log.info("Connected to %s", transport.description)
         self._transport = transport
         if transport.kind == "serial":
-            self._last_serial = transport.port
+            self._last_serial, self._last_serial_misses = transport.port, 0
         self._last_sent, self._last_sent_at = None, time.monotonic()
         self._set_status(connected=True, description=transport.description, error="", hint="",
                          transport=transport.kind, web_url=transport.web_url)
+
+    def _turn_off(self) -> None:
+        """Best effort: the device may be gone. HTTP gives up after its 2 s timeout."""
+        if self._transport is not None:
+            with contextlib.suppress(DeviceError):
+                self._transport.send(OFF)
 
     def _disconnect(self, error: str, hint: str = "") -> None:
         if self._transport is not None:
