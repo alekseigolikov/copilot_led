@@ -87,24 +87,25 @@ def _sanitize(cfg: dict) -> dict:
 
 
 class ConfigError(ValueError):
-    """The settings file exists but can't be read or parsed."""
+    """The settings file is missing or can't be read or parsed."""
 
 
 def load(path: Path | None = None, strict: bool = False) -> dict:
-    """The settings file merged over the defaults. A broken file is ignored with a warning,
-    or raises ConfigError if `strict` (a reload keeps the running settings instead)."""
+    """The settings file merged over the defaults: just the defaults without the file, and a broken file
+    is ignored with a warning. `strict` raises ConfigError for both (a reload keeps the running settings)."""
     path = path or config_path()
-    data: dict = {}
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        # From bytes, json picks UTF-8, UTF-16 or UTF-32 by the byte order mark that Notepad and Windows
+        # PowerShell 5.1 write (Set-Content -Encoding UTF8: UTF-8 with BOM; > and Out-File: UTF-16).
+        data = json.loads(path.read_bytes())
         if not isinstance(data, dict):
             raise ValueError("top level must be an object")
-    except FileNotFoundError:
-        pass
     except (OSError, ValueError) as e:
+        reason = e.strerror if isinstance(e, OSError) and e.strerror else e
         if strict:
-            raise ConfigError(f"{path}: {e}") from e
-        log.warning("Ignoring settings file %s: %s", path, e)
+            raise ConfigError(f"{path}: {reason}") from e
+        if not isinstance(e, FileNotFoundError):
+            log.warning("Ignoring settings file %s: %s", path, reason)
         data = {}
     return _sanitize(deep_merge(DEFAULTS, data))
 

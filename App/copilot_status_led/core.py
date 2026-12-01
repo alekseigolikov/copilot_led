@@ -27,6 +27,9 @@ class Core:
         self.server: HookServer | None = None
         self.paused = False
         self._preview: tuple[str, float] | None = None
+        # The settings file's mtime when last read (None: no file) and whether that read worked.
+        self._read_mtime: float | None = None
+        self._read_ok = True
         self._quit = threading.Event()
         self._housekeeping = threading.Thread(target=self._housekeep, name="housekeeping", daemon=True)
 
@@ -68,20 +71,24 @@ class Core:
     def reconnect(self) -> None:
         self.worker.reconnect()
 
-    def reload_config(self) -> None:
-        """Re-read the settings file (done automatically when the file changes)."""
+    def reload_config(self, quiet: bool = False) -> bool:
+        """Re-read the settings file (done automatically when the file changes). If it is missing or broken,
+        keeps the current settings and returns False; `quiet` skips the warning (for retries)."""
         try:
             loaded = config.load(self.config_file, strict=True)
         except config.ConfigError as e:
-            log.warning("Keeping the current settings: %s", e)
-            return
+            if not quiet:
+                log.warning("Keeping the current settings: %s", e)
+            return False
         settings = {**loaded, **self.overrides}
         # The port is only read at startup; keep the one we are listening on.
         settings["port"] = self.settings["port"]
-        self.settings = settings
-        self.tracker.set_ttl(settings.get("ttl_minutes"))
-        self.worker.update_settings(settings)
-        log.info("Settings reloaded")
+        if settings != self.settings:
+            self.settings = settings
+            self.tracker.set_ttl(settings.get("ttl_minutes"))
+            self.worker.update_settings(settings)
+            log.info("Settings reloaded")
+        return True
 
     def status(self) -> dict:
         snapshot = self.tracker.snapshot()
@@ -110,16 +117,23 @@ class Core:
         self.worker.stop()
 
     def _housekeep(self) -> None:
-        mtime = self._config_mtime()
         while not self._quit.wait(1.0):
             try:
                 self.tracker.expire()
-                current = self._config_mtime()
-                if current != mtime:
-                    mtime = current
-                    self.reload_config()
+                self._check_config()
             except Exception:  # noqa: BLE001 - keep housekeeping alive
                 log.exception("Housekeeping failed")
+
+    def _check_config(self) -> None:
+        """Reload the settings file when it changes; retry a failed read every tick (logged once per mtime).
+        The first check reads an existing file again, as the app loads the settings before it sets up logging:
+        a broken file gets logged and a failed read retried."""
+        mtime = self._config_mtime()
+        if mtime == self._read_mtime and self._read_ok:
+            return
+        retry = mtime == self._read_mtime
+        self._read_mtime, self._read_ok = mtime, True  # so a bug in reloading isn't retried every tick
+        self._read_ok = self.reload_config(quiet=retry)
 
     def _config_mtime(self) -> float | None:
         try:

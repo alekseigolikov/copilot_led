@@ -1,4 +1,6 @@
 import json
+import logging
+import os
 
 import pytest
 
@@ -35,11 +37,37 @@ def test_reload_keeps_command_line_options(config_file):
     assert (core.settings["brightness"], core.settings["port"], core.settings["hosts"]) == (80, 0, ["127.0.0.1:9"])
 
 
-def test_reload_keeps_settings_if_the_file_is_broken(config_file):
+def test_reload_keeps_settings_if_the_file_is_broken_or_gone(config_file):
     core = make_core(config_file, port=0)
     config_file.write_text('{"brightness": 80,')  # e.g. saved in the middle of an edit
-    core.reload_config()
+    assert not core.reload_config()
+    config_file.unlink()  # e.g. an editor that saves by deleting and renaming
+    assert not core.reload_config()
     assert core.settings["brightness"] == 50
+
+
+def test_a_failed_reload_is_retried_but_logged_once(config_file, caplog):
+    caplog.set_level(logging.INFO, logger="copilot_status_led")
+    core = make_core(config_file, port=0)
+    core._check_config()  # the first housekeeping tick reads the file again: nothing changed
+    config_file.write_text('{"brightness": 80')  # half saved
+    os.utime(config_file, (1, 1))
+    for _ in range(3):
+        core._check_config()
+    config_file.write_text('{"brightness": 80}')
+    os.utime(config_file, (1, 1))  # the rest of the save may leave the mtime as it was
+    core._check_config()
+    core._check_config()
+    assert core.settings["brightness"] == 80
+    assert [r.msg for r in caplog.records] == ["Keeping the current settings: %s", "Settings reloaded"]
+
+
+def test_a_settings_file_broken_at_startup_gets_logged(config_file, caplog):
+    config_file.write_text("{")
+    core = make_core(config_file, port=0)  # the app loads the settings before it sets up logging
+    caplog.clear()
+    core._check_config()
+    assert [r.msg for r in caplog.records] == ["Keeping the current settings: %s"]
 
 
 def test_cli_talks_to_the_running_app(config_file, capsys):
