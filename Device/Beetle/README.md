@@ -1,50 +1,52 @@
-# Устройство: Beetle ATmega32U4 (USB HID)
+# Device: Beetle ATmega32U4 (USB HID)
 
-Вариант [Digispark](../Digispark/README.md) на плате Beetle — DFRobot DFR0282 или её клоне (например, CJMCU Beetle): ATmega32U4 с загрузчиком Arduino Leonardo. Для компьютера это то же устройство: USB HID `16c0:05df` «Copilot Status LED» с тем же протоколом, драйверы для работы не нужны, а приложению из [App](../../App/README.md#usb-hid-digispark-beetle) всё равно, какая из двух плат подключена (транспорт `hid`).
+**English** | [Русский](README.ru.md)
 
-> Прошивка пока не проверялась на реальной плате: она собирается, а эффекты проверены тестом на ПК.
+A variant of the [Digispark](../Digispark/README.md) device on a Beetle board (the DFRobot DFR0282 or a clone such as the CJMCU Beetle): an ATmega32U4 with the Arduino Leonardo bootloader. To the computer it is the same device: USB HID `16c0:05df` "Copilot Status LED" with the same protocol. It needs no drivers to work, and the app from [App](../../App/README.md#usb-hid-digispark-beetle) doesn't care which of the two boards is connected (`hid` transport).
 
-Чем Beetle удобнее Digispark:
+> The firmware hasn't been tested on a real board yet: it builds, and the effects have been checked by a test on a PC.
 
-- USB аппаратный, а не программный (V‑USB): нет проблем с портами USB 3, и вывод кадров ему не мешает.
-- Плата стартует сразу после подключения, без ~5 с ожидания загрузчика.
-- Для прошивки не нужны драйверы ни в одной ОС.
+How the Beetle is more convenient than the Digispark:
 
-Неудобство одно: повторная прошивка — со сбросом платы вручную (см. [Сборка и прошивка](#сборка-и-прошивка)).
+- USB is done in hardware, not in software (V-USB): no trouble with USB 3 ports, and sending frames to the LEDs doesn't interfere with it.
+- The board starts right after it's plugged in, without the ~5 s wait for the bootloader.
+- Flashing needs no drivers on any OS.
 
-## Ограничения по сравнению с WLED
+The one inconvenience: to flash the board again, you have to reset it by hand (see [Building and flashing](#building-and-flashing)).
 
-- Только USB: нет Wi‑Fi, веб‑интерфейса и приложения WLED.
-- Эффекты зашиты в прошивку: выключено, ровный свет, мигание, «дыхание» и «комета». Приложение задаёт эффект, цвет, яркость и скорость; эффекты WLED из настроек приложения переводятся в эти пять.
-- Яркость ограничена прошивкой (`MAX_BRIGHTNESS`, по умолчанию 140 из 255), чтобы кольцо не брало от USB больше 500 мА.
-- Плата сама кольцо не гасит: последний полученный эффект горит, пока есть питание USB, — в том числе если приложение завершилось, не выключив его, или компьютер уснул, не отключив питание портов (режим USB suspend прошивка не поддерживает).
+## Limitations compared to WLED
 
-## Подключение
+- USB only: no Wi-Fi, web interface, or WLED app.
+- The effects are built into the firmware: off, solid, blinking, "breathing", and "comet". The app sets the effect, color, brightness, and speed; WLED effects from the app's settings are mapped to these five.
+- The firmware caps the brightness (`MAX_BRIGHTNESS`, 140 of 255 by default) so that the ring doesn't draw more than 500 mA from USB.
+- The board doesn't turn the ring off by itself: the last effect it received stays on as long as there is USB power, including when the app has quit without turning the ring off, or the computer has gone to sleep without cutting power to its ports (the firmware doesn't support USB suspend mode).
 
-Понадобятся: Beetle (ATmega32U4, 16 МГц, 5 В, загрузчик Arduino Leonardo), кольцо из 12 светодиодов WS2812B, резистор 330 Ом и конденсатор 100–220 мкФ.
+## Wiring
+
+You'll need a Beetle (ATmega32U4, 16 MHz, 5 V, Arduino Leonardo bootloader), a ring of 12 WS2812B LEDs, a 330 Ω resistor, and a 100–220 µF capacitor.
 
 ```text
-Beetle                               кольцо WS2812B
+Beetle                               WS2812B ring
 5V ─────────────────────────────┬──── 5V
                                 │ +
-                              ═════  100–220 мкФ, от 6,3 В
-                              ═════  (у кольца)
+                              ═════  100–220 µF, 6.3 V or higher
+                              ═════  (at the ring)
                                 │
 GND ────────────────────────────┴──── GND
-D10 ──[ 330 Ом ]───────────────────── DIN (вход, не DOUT)
+D10 ──[ 330 Ω ]────────────────────── DIN (input, not DOUT)
 ```
 
-- Резистор 330 Ом — в разрыв провода данных, ближе к кольцу. Конденсатор — между 5V и GND у кольца, соблюдайте полярность. При питании от USB берите не больше 220 мкФ: более ёмкий конденсатор при подключении даёт бросок тока, от которого USB‑порт может отключиться, а плата — перезагрузиться. 470–1000 мкФ — только при питании кольца от отдельного блока 5 В.
-- 5V и GND — контакты питания платы (часто подписаны `+` и `−`). ATmega32U4 на Beetle работает от 5 В, так что преобразователь уровня не нужен.
-- Вывод данных — D10 (контакт `10`); подойдут и D9, D11 (см. `LED_PIN` в [параметрах сборки](#параметры-сборки)). Другие контакты прошивка для кольца не поддерживает.
-- **Питание.** 12 светодиодов × ~60 мА ≈ 0,7 А на полном белом, а USB‑порт даёт 500 мА. Поэтому прошивка ограничивает яркость: при `MAX_BRIGHTNESS` = 140 полный белый берёт ~0,4 А.
-- Встроенный светодиод «L» (D13, как у Arduino Leonardo), если он есть на плате, повторяет состояние своим узором (см. [ниже](#встроенный-светодиод)). Если его нет, можно подключить свой: светодиод с резистором 330 Ом – 1 кОм между D9 или D11 и GND, и задать `STATUS_LED_PIN`.
+- Put the 330 Ω resistor in series with the data wire, close to the ring. Connect the capacitor between 5V and GND at the ring, observing polarity. When the ring is powered from USB, use no more than 220 µF: a larger capacitor causes an inrush current on plug-in that can make the USB port shut down and the board reset. Use 470–1000 µF only when the ring is powered from a separate 5 V supply.
+- 5V and GND are the board's power pins (often labeled `+` and `−`). The ATmega32U4 on the Beetle runs at 5 V, so you don't need a level shifter.
+- The data pin is D10 (pin `10` on the board); D9 and D11 also work (see `LED_PIN` in [build options](#build-options)). The firmware doesn't support other pins for the ring.
+- **Power.** 12 LEDs × ~60 mA ≈ 0.7 A at full white, while a USB port supplies 500 mA. That's why the firmware caps the brightness: at `MAX_BRIGHTNESS` = 140, full white draws ~0.4 A.
+- The onboard "L" LED (D13, as on the Arduino Leonardo), if the board has one, mirrors the state with its own pattern (see [below](#onboard-led)). If there isn't one, you can add your own: an LED with a 330 Ω – 1 kΩ resistor between D9 or D11 and GND, and set `STATUS_LED_PIN`.
 
-## Сборка и прошивка
+## Building and flashing
 
-Нужен Python 3; компилятор AVR, ядро Arduino и avrdude PlatformIO скачает сам при первой сборке (нужен интернет). Arduino IDE не нужна. Драйверы не нужны ни для прошивки, ни для работы (Windows 10 и новее, macOS, Linux), но в Linux нужен доступ к порту и к устройству — см. [Linux](#linux). Windows: если для Digispark ставили Digistump Drivers, их драйвер DigiUSB забирает и Beetle — удалите его, см. [App/README.md](../../App/README.md#решение-проблем).
+You need Python 3; PlatformIO downloads the AVR compiler, the Arduino core, and avrdude by itself on the first build (internet access required). You don't need the Arduino IDE. No drivers are needed for flashing or for normal use (Windows 10 and later, macOS, Linux), but on Linux you need access to the port and to the device; see [Linux](#linux). Windows: if you installed Digistump Drivers for a Digispark, their DigiUSB driver claims the Beetle too. Remove it; see [App/README.md](../../App/README.md#troubleshooting).
 
-1. Подключите плату и из корня репозитория запустите прошивку:
+1. Connect the board and start flashing from the repository root:
 
    ```bash
    pipx install platformio
@@ -52,94 +54,94 @@ D10 ──[ 330 Ом ]───────────────────�
    pio run -t upload
    ```
 
-   Нет pipx: Windows — `py -m pip install --user pipx`, затем `py -m pipx ensurepath` и новый терминал; другие ОС — [документация pipx](https://pipx.pypa.io/). Можно и `pip install platformio`, но системный Python новых Linux и Python из Homebrew откажут с `externally-managed-environment` — там нужен pipx или venv.
+   If you don't have pipx: on Windows, run `py -m pip install --user pipx`, then `py -m pipx ensurepath`, and open a new terminal; on other OSes, see the [pipx documentation](https://pipx.pypa.io/). `pip install platformio` also works, but the system Python of recent Linux distributions and Homebrew's Python refuse it with `externally-managed-environment`; there you need pipx or a venv.
 
-2. **Первая прошивка.** На новой плате обычно стоит пример Arduino с USB‑портом, и скрипт сам переводит её в загрузчик (`Resetting … into the bootloader (1200 bps)...`). Если загрузчик не появился, сбросьте плату вручную, как в п. 3.
-3. **Следующие прошивки.** Наша прошивка USB‑порта не создаёт, поэтому перевести плату в загрузчик может только сброс. Когда появится `Reset the board now: connect RST to GND…`, на мгновение замкните проводом RESET и GND — у DFRobot Beetle это контакты 5 и 6 разъёма ICSP (у клонов может быть кнопка или контакт RST). Загрузчик ждёт прошивку 8 с, скрипт ждёт загрузчик до 60 с. Переподключение USB не поможет: после включения плата сразу запускает прошивку.
-4. Готово, когда PlatformIO напишет `[SUCCESS]`. Плата сразу перезапустится, и кольцо один раз прокрутит тусклую белую «комету» — это самопроверка.
+2. **First flash.** A new board usually runs an Arduino example sketch with a USB serial port, and the script puts the board into the bootloader by itself (`Resetting … into the bootloader (1200 bps)...`). If the bootloader doesn't show up, reset the board by hand as in step 3.
+3. **Later flashes.** Our firmware doesn't create a USB serial port, so only a reset can put the board into the bootloader. When `Reset the board now: connect RST to GND…` appears, briefly connect RESET to GND with a wire. On the DFRobot Beetle, these are pins 5 and 6 of the ICSP header (clones may have a button or an RST pin). The bootloader waits 8 s for the firmware, and the script waits up to 60 s for the bootloader. Replugging USB won't help: on power-up the board starts the firmware right away.
+4. It's done when PlatformIO prints `[SUCCESS]`. The board restarts right away, and the ring spins a dim white "comet" once: that's the self-test.
 
-Другие платы Arduino на время прошивки лучше отключить: скрипт ищет порт загрузчика сам и может принять одну из них за Beetle.
+It's best to unplug other Arduino boards while flashing: the script finds the bootloader's port by itself and may mistake one of them for the Beetle.
 
-Только собрать, без прошивки: `pio run` (в конце видно, сколько занято Flash и RAM; лимит Flash — 28672 байта). Два предупреждения ядра Arduino при сборке — `Disabled serial console via USB (CDC)` и `you'll have to use the Arduino's reset button/pin to flash` — ожидаемые: USB‑порт отключён намеренно.
+To build without flashing, run `pio run` (at the end it shows how much Flash and RAM is used; the Flash limit is 28672 bytes). The two Arduino core warnings during the build, `Disabled serial console via USB (CDC)` and `you'll have to use the Arduino's reset button/pin to flash`, are expected: the USB serial port is disabled on purpose.
 
 ## Linux
 
-- **Прошивка.** Порт загрузчика (`/dev/ttyACM*`) доступен только группе `dialout` (в Arch — `uucp`). Добавьте себя в неё и перелогиньтесь:
+- **Flashing.** The bootloader's port (`/dev/ttyACM*`) is accessible only to the `dialout` group (`uucp` on Arch). Add yourself to it and log in again:
 
   ```bash
   sudo usermod -aG dialout $USER
   ```
 
-- **Работа с приложением.** Без udev‑правил открыть плату сможет только root. Подходят правила Digispark: они выбирают устройство по имени «Copilot Status LED», а оно у обеих плат одно ([99-copilot-led.rules](../Digispark/99-copilot-led.rules)). Установка (из корня репозитория), затем переподключите плату:
+- **Using the app.** Without udev rules, only root can open the board. The Digispark rules work: they match the device by its name, "Copilot Status LED", which is the same on both boards ([99-copilot-led.rules](../Digispark/99-copilot-led.rules)). Install them (from the repository root), then replug the board:
 
   ```bash
   sudo cp Device/Digispark/99-copilot-led.rules /etc/udev/rules.d/
   sudo udevadm control --reload-rules && sudo udevadm trigger
   ```
 
-## Работа
+## Operation
 
-1. Прошивка стартует сразу после подключения (при включении питания загрузчик не ждёт), и кольцо один раз прокручивает тусклую белую «комету» (~1 с) — это самопроверка. Если приложение уже прислало состояние, самопроверка прерывается.
-2. Дальше кольцо показывает то, что прислало приложение. Эффекты плата рисует сама (~50 кадров/с), поэтому приложение отправляет данные только при смене состояния и для надёжности раз в 30 с.
+1. The firmware starts right after the board is plugged in (on power-up the bootloader doesn't wait), and the ring spins a dim white "comet" once (~1 s): that's the self-test. If the app has already sent a state, the self-test is cut short.
+2. After that, the ring shows what the app has sent. The board renders the effects itself (~50 frames/s), so the app sends data only when the state changes, plus once every 30 s for reliability.
 
-Проверка с приложением: `copilot-led ports` покажет найденную плату, `copilot-led state working` включит синюю «комету» (подробнее — [App/README.md](../../App/README.md#usb-hid-digispark-beetle)).
+To check it with the app: `copilot-led ports` shows the board it found, and `copilot-led state working` turns on a blue "comet" (for details, see [App/README.md](../../App/README.md#usb-hid-digispark-beetle)).
 
-### Встроенный светодиод
+### Onboard LED
 
-Светодиод «L» (D13), если он есть на плате, повторяет состояние. Цвета он не показывает, поэтому у каждого эффекта кольца свой узор:
+The "L" LED (D13), if the board has one, mirrors the state. It can't show colors, so each ring effect has its own pattern:
 
-| Состояние (эффект кольца) | Светодиод |
+| State (ring effect) | LED |
 |---|---|
-| `working` («комета») | «сердцебиение»: плавно разгорается вполсилы и гаснет, раз в 5 с |
-| `attention` («дыхание») | 1 с горит, 1 с не горит |
-| `error` (мигание) | две короткие вспышки (0,1 с через 0,2 с), пауза 2 с |
-| `done` (ровный свет) | горит ровно, с яркостью кольца |
-| `idle` | не горит; при `idle: "dim"` — горит тускло |
+| `working` ("comet") | "heartbeat": smoothly glows up to half brightness and fades out, once every 5 s |
+| `attention` ("breathing") | on for 1 s, off for 1 s |
+| `error` (blinking) | two short flashes (0.1 s each, with a 0.2 s gap), 2 s pause |
+| `done` (solid) | steady on, at the ring's brightness |
+| `idle` | off; with `idle: "dim"`, glows dimly |
 
-Узор зависит от эффекта, а не от состояния: если поменять эффекты в `looks` приложения, поменяется и узор. Отключить светодиод или перенести на другой вывод — `STATUS_LED` и `STATUS_LED_PIN`, длительности узоров — `MONO_*` (см. [параметры сборки](#параметры-сборки)).
+The pattern depends on the effect, not on the state: if you change the effects in the app's `looks`, the pattern changes too. To turn the LED off or move it to another pin, use `STATUS_LED` and `STATUS_LED_PIN`; for the pattern timings, `MONO_*` (see [build options](#build-options)).
 
-## Параметры сборки
+## Build options
 
-Задаются в `platformio.ini` (`build_flags`), после изменения прошейте плату заново (`pio run -t upload`). Те же значения по умолчанию записаны и в коде, недопустимые значения останавливают сборку.
+Set them in `platformio.ini` (`build_flags`); after a change, flash the board again (`pio run -t upload`). The same defaults are also written in the code, and invalid values stop the build.
 
-| Параметр | По умолчанию | Значение |
+| Option | Default | Meaning |
 |---|---|---|
-| `NUM_LEDS` | 12 | число светодиодов, 1–60 |
-| `LED_PIN` | 10 | вывод данных: 9, 10 или 11 (D9–D11) |
-| `MAX_BRIGHTNESS` | 140 | предел яркости 1–255 |
-| `STATUS_LED` | 1 | 1 — встроенный светодиод показывает состояние, 0 — прошивка его не трогает |
-| `STATUS_LED_PIN` | 13 | вывод этого светодиода: 13 («L») или другой с ШИМ — 3 (SCL), 9, 10, 11; на выводе без ШИМ «сердцебиения» не будет видно (сборка предупредит) |
-| `MONO_*` | см. [Common](../Common/README.md#встроенный-светодиод) | длительности узоров встроенного светодиода |
+| `NUM_LEDS` | 12 | number of LEDs, 1–60 |
+| `LED_PIN` | 10 | data pin: 9, 10, or 11 (D9–D11) |
+| `MAX_BRIGHTNESS` | 140 | brightness cap, 1–255 |
+| `STATUS_LED` | 1 (0 if `LED_PIN` = `STATUS_LED_PIN`) | 1: the onboard LED shows the state; 0: the firmware leaves it alone |
+| `STATUS_LED_PIN` | 13 | that LED's pin: 13 ("L") or another PWM pin not used by the ring — 3 (SCL), 9, 10, 11; on a pin without PWM the "heartbeat" won't be visible (the build warns about it) |
+| `MONO_*` | see [Common](../Common/README.md#onboard-led) | onboard LED pattern timings |
 
-Флаг `-DCDC_DISABLED` не убирайте: плата должна быть только HID‑устройством, без флага сборка остановится.
+Don't remove the `-DCDC_DISABLED` flag: the board must be only an HID device, and without the flag the build stops.
 
-Больше светодиодов — меньше предел яркости, примерно 140 × 12 / `NUM_LEDS` (для 24 светодиодов — 70); иначе сборка предупредит, что белый может взять от USB больше 500 мА. Либо питайте кольцо от отдельного блока 5 В: тогда соедините с платой только GND и DIN, а `MAX_BRIGHTNESS` можно поднять под ток блока.
+More LEDs need a lower brightness cap, about 140 × 12 / `NUM_LEDS` (70 for 24 LEDs); otherwise the build warns that white may draw more than 500 mA from USB. Or power the ring from a separate 5 V supply: then connect only GND and DIN to the board, and you can raise `MAX_BRIGHTNESS` to match the supply's current.
 
-## Решение проблем
+## Troubleshooting
 
-- **`pio run -t upload` пишет `the bootloader's serial port did not appear`.** Сбросьте плату (RESET на GND) после сообщения `Reset the board now`; Linux — группа `dialout` (см. [Linux](#linux)). Если загрузчик появился, а avrdude не успел (`programmer is not responding`), сбросьте ещё раз: загрузчик ждёт только 8 с.
-- **Linux: прошивка обрывается ошибкой порта.** Порт загрузчика мог занять ModemManager — повторите прошивку или остановите его на это время: `sudo systemctl stop ModemManager`.
-- **Приложение не находит плату.** Проверьте `copilot-led ports`; Linux — udev‑правила (см. [Linux](#linux)); Windows — не забрал ли плату драйвер DigiUSB ([App/README.md](../../App/README.md#решение-проблем)); Windows on ARM и 32‑битный ARM Linux — пакет `hidapi` (см. [App/README.md](../../App/README.md#usb-hid-digispark-beetle)).
-- **Кольцо не светится, нет даже самопроверки.** Провод данных должен идти на DIN (стрелки на кольце показывают от DIN к DOUT), GND платы и кольца соединены, вывод совпадает с `LED_PIN`.
-- **Мерцание или случайные цвета.** Проверьте конденсатор и резистор 330 Ом, укоротите провод данных. Если кольцо вспыхивает только во время прошивки (пока работает загрузчик, выход данных не управляется и ловит помехи), поставьте резистор 10 кОм между DIN и GND.
+- **`pio run -t upload` prints `the bootloader's serial port did not appear`.** Reset the board (RESET to GND) after the `Reset the board now` message; on Linux, check the `dialout` group (see [Linux](#linux)). If the bootloader appeared but avrdude didn't make it in time (`programmer is not responding`), reset again: the bootloader waits only 8 s.
+- **Linux: flashing aborts with a port error.** ModemManager may have grabbed the bootloader's port. Flash again, or stop it while flashing: `sudo systemctl stop ModemManager`.
+- **The app doesn't find the board.** Check `copilot-led ports`; on Linux, the udev rules (see [Linux](#linux)); on Windows, whether the DigiUSB driver has claimed the board ([App/README.md](../../App/README.md#troubleshooting)); on Windows on ARM and 32-bit ARM Linux, the `hidapi` package (see [App/README.md](../../App/README.md#usb-hid-digispark-beetle)).
+- **The ring doesn't light up, not even for the self-test.** The data wire must go to DIN (the arrows on the ring point from DIN to DOUT), the board's GND must be connected to the ring's GND, and the pin must match `LED_PIN`.
+- **Flickering or random colors.** Check the capacitor and the 330 Ω resistor, and shorten the data wire. If the ring flares up only during flashing (while the bootloader runs, the data output floats and picks up noise), add a 10 kΩ resistor between DIN and GND.
 
-## Для разработчиков
+## For developers
 
-| Файл | Что внутри |
+| File | What's inside |
 |---|---|
-| `platformio.ini` | сборка: ядро Arduino без USB‑порта (`-DCDC_DISABLED`), загрузка через avrdude |
-| `boards/copilot_beetle.json` | описание платы для PlatformIO: Leonardo с USB ID и строками этого устройства |
-| `upload.py` | перед avrdude находит порт загрузчика: сброс через 1200 бод или просьба сбросить плату вручную |
-| `src/main.cpp` | USB HID и протокол, вывод кадров, встроенный светодиод |
-| `../Common/` | общее с Digispark: эффекты, формат отчётов, вывод на WS2812B, тест на ПК ([Common/README.md](../Common/README.md)) |
+| `platformio.ini` | build: the Arduino core without the USB serial port (`-DCDC_DISABLED`), upload via avrdude |
+| `boards/copilot_beetle.json` | board definition for PlatformIO: a Leonardo with this device's USB IDs and strings |
+| `upload.py` | finds the bootloader's port before avrdude runs: a 1200 baud reset, or a prompt to reset the board by hand |
+| `src/main.cpp` | USB HID and the protocol, frame output, onboard LED |
+| `../Common/` | shared with the Digispark: effects, report format, WS2812B output, PC test ([Common/README.md](../Common/README.md)) |
 
-Протокол и проверка без приложения — как у Digispark: [Digispark/README.md](../Digispark/README.md#протокол). Отличие одно: interrupt‑IN endpoint есть (его требует стандарт HID), но Input‑отчёты Beetle не отправляет — приложение их и не читает.
+The protocol and testing without the app are the same as for the Digispark: [Digispark/README.md](../Digispark/README.md#protocol). There's one difference: the interrupt-IN endpoint exists (the HID standard requires it), but the Beetle doesn't send Input reports; the app doesn't read them anyway.
 
-USB — аппаратный, через ядро Arduino: модуль PluggableUSB добавляет HID‑интерфейс с тем же дескриптором отчёта, что у Digispark. USB‑порт (CDC) отключён, поэтому плата видна только как HID‑устройство, и перевести её в загрузчик через 1200 бод нельзя. USB‑контроллер отвечает компьютеру сам, поэтому кадры идут просто по таймеру: каждые 20 мс для анимаций, раз в секунду для ровного света и сразу при смене эффекта. Watchdog перезапускает плату, если прошивка зависнет дольше чем на 1 с (например, компьютер не дослал данные SET_REPORT); после такого сброса загрузчик сразу запускает прошивку.
+USB is done in hardware, through the Arduino core: a PluggableUSB module adds an HID interface with the same report descriptor as the Digispark's. The USB serial port (CDC) is disabled, so the board shows up only as an HID device, and it can't be put into the bootloader with a 1200 baud reset. The USB controller answers the computer by itself, so frames simply go out on a timer: every 20 ms for animations, once a second for solid light, and right away when the effect changes. The watchdog restarts the board if the firmware hangs for more than 1 s (for example, if the computer didn't send all of the SET_REPORT data); after such a reset, the bootloader starts the firmware right away.
 
-Встроенный светодиод — `analogWrite()` (на D13 — ШИМ таймера Timer4, ~490 Гц); уровень раз в 10 мс считает `fx_mono_level()` из `../Common/src/effects.c`.
+The onboard LED uses `analogWrite()` (on D13, that's Timer4 PWM, ~490 Hz); its level is computed every 10 ms by `fx_mono_level()` from `../Common/src/effects.c`.
 
-## Лицензия и USB ID
+## License and USB ID
 
-- Прошивка, как и весь репозиторий, распространяется по GNU GPL v3 ([LICENSE](../../LICENSE)). Это совместимо с лицензиями её частей: ядро Arduino — GNU LGPL v2.1 или более поздняя, вывод на WS2812B основан на light_ws2812 — GNU GPL v2 или более поздняя, его исходный заголовок сохранён в `../Common/src/ws2812.c`.
-- USB ID и строки — те же, что у Digispark: общая пара `16c0:05df` (условия — в [Digispark/README.md](../Digispark/README.md#лицензия-и-usb-id); они разрешают её и для устройств не на V‑USB). Здесь строки задаются в `boards/copilot_beetle.json`: производитель — `vendor`, продукт — `usb_product`. Если меняете производителя, впишите то же значение в `HID_MANUFACTURER` в `App/copilot_led/wled.py`, иначе приложение плату не найдёт. Имя продукта «Copilot Status LED» ищут и приложение, и udev‑правила — его лучше не менять.
+- The firmware, like the whole repository, is distributed under the GNU GPL v3 ([LICENSE](../../LICENSE)). This is compatible with the licenses of its parts: the Arduino core is under the GNU LGPL v2.1 or later; the WS2812B output is based on light_ws2812, under the GNU GPL v2 or later, and its original header is kept in `../Common/src/ws2812.c`.
+- The USB IDs and strings are the same as on the Digispark: the shared pair `16c0:05df` (the terms are in [Digispark/README.md](../Digispark/README.md#license-and-usb-id); they also allow it for devices not based on V-USB). Here the strings are set in `boards/copilot_beetle.json`: the manufacturer in `vendor`, the product in `usb_product`. If you change the manufacturer, put the same value into `HID_MANUFACTURER` in `App/copilot_led/wled.py`; otherwise the app won't find the board. Both the app and the udev rules look for the product name "Copilot Status LED", so it's best not to change it.

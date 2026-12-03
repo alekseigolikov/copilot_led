@@ -1,198 +1,200 @@
-# Устройство: кольцо WS2812B на ESP8266 с WLED
+# Device: WS2812B ring on an ESP8266 with WLED
 
-Кольцо из 12 светодиодов WS2812B, плата ESP8266 и готовая прошивка [WLED](https://kno.wled.ge/). Свою прошивку писать не нужно: приложение ([App/README.md](../App/README.md)) управляет кольцом через JSON API WLED по Wi‑Fi или USB‑кабелю. Исходники WLED v16.0.1 лежат в подмодуле `WLED/`; они нужны только для [своей сборки](#своя-сборка-wled-необязательно).
+**English** | [Русский](README.ru.md)
 
-## Варианты устройства
+A ring of 12 WS2812B LEDs, an ESP8266 board, and the ready-made [WLED](https://kno.wled.ge/) firmware. You don't need to write your own firmware: the app ([App/README.md](../App/README.md)) controls the ring through WLED's JSON API over Wi-Fi or a USB cable. The WLED v16.0.1 sources are in the `WLED/` submodule; you only need them for a [custom build](#custom-wled-build-optional).
 
-| Вариант | Связь с компьютером | Инструкция |
+## Device options
+
+| Option | Connection to the computer | Instructions |
 |---|---|---|
-| **ESP8266 + WLED** (рекомендуется) | Wi‑Fi или USB | этот файл |
-| **Digispark ATtiny85** | только USB (HID), без Wi‑Fi | [Digispark/README.md](Digispark/README.md) |
-| **Beetle ATmega32U4** | только USB (HID), без Wi‑Fi; аппаратный USB, стартует сразу | [Beetle/README.md](Beetle/README.md) |
+| **ESP8266 + WLED** (recommended) | Wi-Fi or USB | this file |
+| **Digispark ATtiny85** | USB only (HID), no Wi-Fi | [Digispark/README.md](Digispark/README.md) |
+| **Beetle ATmega32U4** | USB only (HID), no Wi-Fi; hardware USB, starts right away | [Beetle/README.md](Beetle/README.md) |
 
-ESP32 с WLED тоже подойдёт: режимы и настройка те же, только GPIO данных выберите под свою плату (у WLED на ESP32 по умолчанию это GPIO 16).
+An ESP32 with WLED works too: the modes and setup are the same; just pick the data GPIO for your board (WLED's default on the ESP32 is GPIO 16).
 
-## Какая плата ESP8266
+## Which ESP8266 board
 
-| Плата | USB | Flash | Файл WLED | Режимы подключения |
+| Board | USB | Flash | WLED file | Connection modes |
 |---|---|---|---|---|
-| Wemos D1 mini, NodeMCU и клоны | есть (чип CH340 или CP2102) | 4 МБ | `WLED_16.0.1_ESP8266.bin` | все три |
-| ESP‑01 / ESP‑01S | нет | 1 МБ | `WLED_16.0.1_ESP01.bin` | только Wi‑Fi (1 и 2) |
+| Wemos D1 mini, NodeMCU, and clones | yes (CH340 or CP2102 chip) | 4 MB | `WLED_16.0.1_ESP8266.bin` | all three |
+| ESP-01 / ESP-01S | no | 1 MB | `WLED_16.0.1_ESP01.bin` | Wi-Fi only (1 and 2) |
 
-ESP‑01 — только если она уже есть:
+Use an ESP-01 only if you already have one:
 
-- для прошивки нужен USB‑UART‑адаптер на 3,3 В, при включении GPIO0 замкнут на GND (на адаптерах‑«программаторах» для ESP‑01 это делает переключатель);
-- модуль питается от 3,3 В (не от 5 В!), кольцо — от 5 В, земли общие, данные — с GPIO2;
-- в сборке ESP01 нет обновления по воздуху (OTA), только через адаптер;
-- старые модули с flash 512 КБ не подойдут (размер покажет `esptool -p COM5 flash-id`).
+- flashing needs a 3.3 V USB-UART adapter, with GPIO0 connected to GND at power-on (on ESP-01 "programmer" adapters, a switch does this);
+- the module runs on 3.3 V (not 5 V!), the ring on 5 V, the grounds are common, and data comes from GPIO2;
+- the ESP01 build has no over-the-air (OTA) updates; you update it only through the adapter;
+- old modules with 512 KB of flash won't work (`esptool -p COM5 flash-id` shows the size).
 
-## Схема подключения
+## Wiring
 
 ```text
-D1 mini / NodeMCU                        кольцо WS2812B
-5V (на NodeMCU — VIN) ──────────────┬──── 5V
+D1 mini / NodeMCU                        WS2812B ring
+5V (VIN on NodeMCU) ────────────────┬──── 5V
                                     │ +
-                                  ═════  100–220 мкФ, от 6,3 В
-                                  ═════  (у кольца)
+                                  ═════  100–220 µF, ≥ 6.3 V
+                                  ═════  (at the ring)
                                     │
 GND ────────────────────────────────┴──── GND
-D4 = GPIO2 ───[ 330 Ом ]───────────────── DIN (вход, не DOUT)
+D4 = GPIO2 ───[ 330 Ω ]────────────────── DIN (input, not DOUT)
 ```
 
-- Резистор 330 Ом — в разрыв провода данных, ближе к кольцу. Конденсатор — между 5V и GND у кольца, соблюдайте полярность. При питании от USB берите не больше 220 мкФ: более ёмкий конденсатор при подключении даёт бросок тока, от которого USB‑порт может отключиться, а плата — перезагрузиться. 470–1000 мкФ — только при питании кольца от отдельного блока 5 В.
-- Сигнал 3,3 В на кольцо с питанием 5 В обычно работает при коротком проводе (до ~30 см). Если мерцает — поставьте преобразователь уровня 74AHCT125 с питанием 5 В.
-- Синий светодиод на модуле ESP‑12 тоже сидит на GPIO2 и подмигивает при обновлении кольца — это нормально.
-- Не подключайте кольцо к GPIO1/GPIO3 (TX/RX): это USB‑порт платы, WLED тогда отключает работу по USB.
-- **Питание.** 12 светодиодов × ~60 мА ≈ 0,7 А на полном белом, а USB‑порт даёт 500 мА. Поэтому включите в WLED ограничитель тока на 450 мА (см. [первую настройку](#первая-настройка-wled)). Цвета приложения на яркости 120 берут до ~150 мА.
+- The 330 Ω resistor goes in series with the data wire, close to the ring. The capacitor goes between 5V and GND at the ring; mind the polarity. On USB power, use no more than 220 µF: a larger capacitor causes an inrush current when plugged in, which can make the USB port shut off and the board reboot. Use 470–1000 µF only when the ring runs from a separate 5 V power supply.
+- A 3.3 V signal into a ring powered from 5 V usually works with a short wire (up to ~30 cm). If it flickers, add a 74AHCT125 level shifter powered from 5 V.
+- The blue LED on the ESP-12 module is also on GPIO2 and blinks when the ring updates. That's normal.
+- Don't connect the ring to GPIO1/GPIO3 (TX/RX): they're the board's USB port, and WLED then stops working over USB.
+- **Power.** 12 LEDs × ~60 mA ≈ 0.7 A at full white, while a USB port supplies 500 mA. So turn on WLED's current limiter at 450 mA (see [first setup](#first-wled-setup)). The app's colors at brightness 120 draw up to ~150 mA.
 
-## Прошивка WLED
+## Flashing WLED
 
-Через браузер Chrome или Edge на компьютере:
+In Chrome or Edge on your computer:
 
-1. Подключите плату USB‑кабелем **с передачей данных** (многие кабели — только для зарядки).
-2. Откройте https://install.wled.me, выберите версию 16.x (как в подмодуле) или новее, вариант **Plain** (Audioreactive не нужен).
-   - D1 mini / NodeMCU: режим **Basic** — он ставит сборку для 4 МБ.
-   - ESP‑01: режим **Advanced** → Flash size **1MB**.
-3. **Install** → выберите порт платы → отметьте «Erase device» (стереть плату) → подтвердите и дождитесь конца.
-4. Установщик предложит подключить Wi‑Fi: введите домашнюю сеть (режим 1) или пропустите.
+1. Connect the board with a USB cable **that carries data** (many cables are charge-only).
+2. Open https://install.wled.me and choose version 16.x (as in the submodule) or newer, the **Plain** variant (you don't need Audioreactive).
+   - D1 mini / NodeMCU: **Basic** mode; it installs the 4 MB build.
+   - ESP-01: **Advanced** mode → Flash size **1MB**.
+3. **Install** → choose the board's port → check "Erase device" (wipes the board) → confirm and wait for it to finish.
+4. The installer offers to set up Wi-Fi: enter your home network (mode 1) or skip this step.
 
-Порт не появляется — нужен драйвер USB‑UART: CH340 (прямоугольный чип) или CP2102 (квадратный). Ссылки на драйверы — в установщике под «No device found?».
+If the port doesn't show up, you need a USB-UART driver: CH340 (rectangular chip) or CP2102 (square chip). Under "No device found?", the installer links to the drivers.
 
-Если сайт не качает прошивку (бывает в корпоративной сети), скачайте `.bin` из [релиза WLED на GitHub](https://github.com/wled/WLED/releases/tag/v16.0.1) и прошейте [esptool](https://docs.espressif.com/projects/esptool/):
+If the site can't download the firmware (this happens on corporate networks), download the `.bin` from the [WLED release on GitHub](https://github.com/wled/WLED/releases/tag/v16.0.1) and flash it with [esptool](https://docs.espressif.com/projects/esptool/):
 
 ```bash
-pipx install esptool             # или pip install esptool внутри venv
-esptool -p COM5 erase-flash      # порт: Linux /dev/ttyUSB0, macOS /dev/cu.usbserial-…
+pipx install esptool             # or pip install esptool inside a venv
+esptool -p COM5 erase-flash      # port: Linux /dev/ttyUSB0, macOS /dev/cu.usbserial-…
 esptool -p COM5 write-flash 0x0 WLED_16.0.1_ESP8266.bin
 ```
 
-Или соберите прошивку сами — см. [Своя сборка WLED](#своя-сборка-wled-необязательно).
+Or build the firmware yourself; see [Custom WLED build](#custom-wled-build-optional).
 
-## Первая настройка WLED
+## First WLED setup
 
-1. Пока Wi‑Fi не настроен, WLED поднимает свою точку доступа **WLED-AP**, пароль **wled1234** (в своей сборке — **Copilot-LED**, пароль тот же). Подключитесь к ней телефоном или ноутбуком; страница откроется сама, иначе — http://4.3.2.1.
+1. Until Wi-Fi is set up, WLED opens its own access point, **WLED-AP**, with the password **wled1234** (in the custom build, **Copilot-LED** with the same password). Connect to it from a phone or laptop; the page opens on its own, and if it doesn't, go to http://4.3.2.1.
 2. **Config → LED & Hardware**:
-   - «Enable automatic brightness limiter» — включить, «Maximum PSU Current» — **450** mA;
-   - в «LED outputs»: тип **WS281x RGB**, «Color Order» **GRB**, «Length» **12**, «GPIO» **2**. GPIO 2, WS281x и GRB у WLED уже по умолчанию — обычно меняется только длина (30 → 12);
-   - «General settings» → «Power up»: **снимите** «Turn LEDs on after power up/reset». Иначе после включения кольцо горит оранжевым цветом WLED по умолчанию — как наше «attention» (Copilot ждёт вас);
+   - turn on "Enable automatic brightness limiter" and set "Maximum PSU Current" to **450** mA;
+   - under "LED outputs": type **WS281x RGB**, "Color Order" **GRB**, "Length" **12**, "GPIO" **2**. GPIO 2, WS281x, and GRB are already WLED's defaults, so usually only the length changes (30 → 12);
+   - "General settings" → "Power up": **uncheck** "Turn LEDs on after power up/reset". Otherwise, after power-on the ring lights up in WLED's default orange, just like our "attention" (Copilot is waiting for you);
    - **Save**.
-3. **Config → WiFi & Network** — по [режиму подключения](#три-режима-подключения). Там же «mDNS address»: `copilot-led` (в своей сборке уже задано) — плата станет доступна как http://copilot-led.local, и приложение найдёт её без настройки. **Save & Connect**.
-4. Проверка: выберите цвет на главной странице WLED — кольцо должно загореться этим цветом.
+3. **Config → WiFi & Network**: set it up for your [connection mode](#three-connection-modes). On the same page, set "mDNS address" to `copilot-led` (already set in the custom build): the board becomes reachable at http://copilot-led.local, and the app finds it with no setup. **Save & Connect**.
+4. Check: pick a color on WLED's main page; the ring should light up in that color.
 
-## Как приложение находит кольцо
+## How the app finds the ring
 
-Приложение отправляет WLED готовое состояние (цвет, эффект, яркость) через JSON API WLED. Ключ `transport` в `config.json` приложения ([все настройки](../App/README.md#настройки)) выбирает канал:
+The app sends WLED a complete state (color, effect, brightness) through WLED's JSON API. The `transport` key in the app's `config.json` ([all settings](../App/README.md#settings)) selects the channel:
 
-| `transport` | Канал | Где ищет |
+| `transport` | Channel | Where it looks |
 |---|---|---|
-| `http` | Wi‑Fi: `POST http://<адрес>/json/state` | адреса из `hosts` по порядку; по умолчанию `copilot-led.local`, затем `4.3.2.1` (только из Wi‑Fi WLED-AP) |
-| `serial` | USB: тот же JSON в порт платы, 115200 бод | порты с чипами CH340, CP210x, FTDI, PL2303, Espressif; другой чип — укажите `serial_port` |
-| `auto` (по умолчанию) | первое найденное | USB HID (Digispark, Beetle) → WLED по USB → WLED по Wi‑Fi |
+| `http` | Wi-Fi: `POST http://<address>/json/state` | the addresses in `hosts`, in order; by default `copilot-led.local`, then `4.3.2.1` (only when on the WLED-AP Wi-Fi) |
+| `serial` | USB: the same JSON to the board's port, 115200 baud | ports with CH340, CP210x, FTDI, PL2303, or Espressif chips; for another chip, set `serial_port` |
+| `auto` (default) | the first one found | USB HID (Digispark, Beetle) → WLED over USB → WLED over Wi-Fi |
 
-`copilot-led ports` покажет порты и их чипы. В меню значка строка «LED: …» показывает, к чему подключено приложение; «Reconnect LED» запускает поиск заново.
+`copilot-led ports` shows the ports and their chips. In the tray icon's menu, the "LED: …" line shows what the app is connected to; "Reconnect LED" starts the search again.
 
-## Три режима подключения
+## Three connection modes
 
-| | 1. Общий Wi‑Fi | 2. Хот‑спот компьютера | 3. Только USB |
+| | 1. Shared Wi-Fi | 2. Computer's hotspot | 3. USB only |
 |---|---|---|---|
-| Когда | дома | Wi‑Fi нет или он закрыт для IoT, а хот‑спот разрешён | рабочая сеть, где IoT нельзя |
-| `transport` | `http` или `auto` | `http` или `auto` | `serial` или `auto` |
-| Плюсы | без кабеля к компьютеру, страница WLED всегда под рукой | своя сеть с ноутбуком, роутер не нужен | никакой сети; питание по тому же кабелю |
-| Минусы | только 2,4 ГГц; гостевые сети изолируют устройства | хот‑спот включается вручную; на корпоративных ноутбуках часто запрещён | плата подключена к этому компьютеру; страница WLED доступна только 5 мин после включения; ESP‑01 не подходит |
+| When | at home | no Wi-Fi, or it's closed to IoT, but a hotspot is allowed | a work network where IoT isn't allowed |
+| `transport` | `http` or `auto` | `http` or `auto` | `serial` or `auto` |
+| Pros | no cable to the computer; the WLED page is always at hand | your own network with the laptop; no router needed | no network at all; power over the same cable |
+| Cons | 2.4 GHz only; guest networks isolate devices | you turn the hotspot on by hand; often blocked on corporate laptops | the board is plugged into this computer; the WLED page is only available for 5 min after power-on; ESP-01 won't work |
 
-### 1. Общая сеть Wi‑Fi
+### 1. Shared Wi-Fi network
 
-1. WLED → Config → WiFi & Network: «Network name (SSID…)» и «Network password» вашей сети (ESP8266 видит только **2,4 ГГц**), «mDNS address» `copilot-led` → **Save & Connect**. Точка доступа WLED закроется, плата получит адрес от роутера.
-2. Откройте в браузере http://copilot-led.local. Если имя не открывается — найдите IP платы в списке клиентов роутера и лучше закрепите его там (резервирование DHCP).
-3. Приложение: с mDNS‑именем `copilot-led` настраивать ничего не нужно. С IP:
+1. WLED → Config → WiFi & Network: enter your network's "Network name (SSID…)" and "Network password" (the ESP8266 only sees **2.4 GHz**), set "mDNS address" to `copilot-led` → **Save & Connect**. WLED's access point closes, and the board gets an address from the router.
+2. Open http://copilot-led.local in a browser. If the name doesn't work, find the board's IP in the router's client list and preferably pin it there (DHCP reservation).
+3. App: with the mDNS name `copilot-led`, there's nothing to set up. With an IP:
 
    ```json
    {"transport": "http", "hosts": ["192.168.1.50"]}
    ```
 
-WLED помнит до трёх сетей (кнопка «+»), например домашнюю и хот‑спот ноутбука, и подключается к доступной.
+WLED remembers up to three networks (the "+" button), for example your home network and your laptop's hotspot, and connects to whichever is available.
 
-### 2. Хот‑спот компьютера
+### 2. The computer's hotspot
 
 Windows 10/11:
 
-1. Settings → Network & internet → Mobile hotspot (Параметры → Сеть и Интернет → Мобильный хот‑спот). В свойствах задайте имя, пароль и **Network band: 2.4 GHz**. Если Windows всё равно пишет, что раздаёт сеть в 5 ГГц, — адаптер так не умеет (часто — пока сам подключён к Wi‑Fi 5 ГГц), и ESP8266 эту сеть не увидит.
-2. Выключите «Power saving» (иначе хот‑спот выключается, когда к нему никто не подключён) и включите хот‑спот.
-3. В WLED (через его точку доступа) впишите имя и пароль хот‑спота → **Save & Connect**. Плата появится в списке подключённых устройств хот‑спота с адресом **192.168.137.x**.
-4. Приложение: попробуйте `copilot-led.local` (стоит по умолчанию); не находит — впишите этот IP в `hosts`.
+1. Settings → Network & internet → Mobile hotspot. In its properties, set the name, password, and **Network band: 2.4 GHz**. If Windows still says it's sharing a 5 GHz network, the adapter can't do that (this often happens while it's connected to 5 GHz Wi-Fi itself), and the ESP8266 won't see that network.
+2. Turn off "Power saving" (otherwise the hotspot turns off when nothing is connected to it) and turn on the hotspot.
+3. In WLED (through its access point), enter the hotspot's name and password → **Save & Connect**. The board shows up in the hotspot's list of connected devices with an address of **192.168.137.x**.
+4. App: try `copilot-led.local` (the default); if the app doesn't find the board, add this IP to `hosts`.
 
-После перезагрузки компьютера хот‑спот надо включить снова.
+After the computer restarts, you have to turn the hotspot on again.
 
-macOS: System Settings → General → Sharing → Internet Sharing. Раздавать Wi‑Fi через Wi‑Fi Mac не умеет — интернет должен приходить по Ethernet (или через USB/Thunderbolt‑адаптер). Раздавайте на Wi‑Fi, а в «Wi‑Fi Options» выберите канал 1, 6 или 11 (2,4 ГГц).
+macOS: System Settings → General → Sharing → Internet Sharing. A Mac can't share Wi-Fi over Wi-Fi: the internet connection has to come over Ethernet (or through a USB/Thunderbolt adapter). Share to Wi-Fi, and in "Wi-Fi Options" choose channel 1, 6, or 11 (2.4 GHz).
 
-### 3. Только USB
+### 3. USB only
 
-1. Подключите D1 mini / NodeMCU кабелем с данными. В режиме `auto` приложение найдёт плату само; можно задать явно:
+1. Connect the D1 mini / NodeMCU with a data cable. In `auto` mode, the app finds the board by itself; you can also set it explicitly:
 
    ```json
    {"transport": "serial", "serial_port": "COM5"}
    ```
 
-   `serial_port` нужен, если чипа нет в списке выше или плат несколько; пустое значение — автопоиск.
-2. Wi‑Fi в WLED можно не настраивать (или оставить домашнюю сеть: на работе плата к ней просто не подключится). Но тогда WLED держит открытой свою точку доступа, а в офисе это лишнее. Config → WiFi & Network → «Configure Access Point»:
-   - «AP opens:» **Temporary (no connection after boot)** — точка доступа работает 5 минут после включения (успеете зайти в настройки) и закрывается, если к ней никто не подключён;
-   - «AP password» — свой, не короче 8 символов, вместо `wled1234`;
-   - **Save & Connect**, затем переподключите плату (перезагрузка), чтобы точка доступа точно закрылась.
-3. **Не выбирайте** «Never (not recommended)» и не очищайте «AP SSID»: если плата не подключена к Wi‑Fi, в веб‑интерфейс будет не попасть. Если это уже случилось:
-   - зажмите кнопку GPIO0 (FLASH на NodeMCU; на D1 mini кнопки нет — замкните D3 на GND проводом) на 5–10 с и отпустите — откроется точка доступа с именем и паролем по умолчанию;
-   - дольше 10 с — сброс всех настроек WLED;
-   - или перепрошейте со стиранием (install.wled.me или `esptool erase-flash`).
+   You need `serial_port` if the chip isn't in the list above or there are several boards; an empty value means auto-detect.
+2. You don't have to set up Wi-Fi in WLED (or you can keep your home network: at work, the board just won't connect to it). But then WLED keeps its own access point open, which is unnecessary in an office. Config → WiFi & Network → "Configure Access Point":
+   - "AP opens:" **Temporary (no connection after boot)** — the access point runs for 5 minutes after power-on (enough time to get into the settings) and closes if nobody is connected to it;
+   - "AP password": your own, at least 8 characters, instead of `wled1234`;
+   - **Save & Connect**, then reconnect the board (to reboot it) so the access point is sure to close.
+3. **Don't choose** "Never (not recommended)" and don't clear "AP SSID": if the board isn't connected to Wi-Fi, you won't be able to get into the web UI. If this has already happened:
+   - hold the GPIO0 button (FLASH on NodeMCU; the D1 mini has no button, so short D3 to GND with a wire) for 5–10 s and release it: an access point opens with the default name and password;
+   - holding it longer than 10 s resets all WLED settings;
+   - or reflash with an erase (install.wled.me or `esptool erase-flash`).
 
-Важно для USB:
+Important for USB:
 
-- Скорость порта — 115200: в Config → Sync Interfaces → Serial → «Baud rate» оставьте 115200.
-- При открытии порта плата может перезагрузиться — приложение ждёт ответа до 6 с, это нормально.
-- Не открывайте порт другими программами (монитор порта, установщик WLED), пока он нужен приложению. Перед прошивкой закройте приложение (Quit).
+- The port speed is 115200: in Config → Sync Interfaces → Serial, leave "Baud rate" at 115200.
+- The board may reboot when the port opens; the app waits up to 6 s for an answer, so this is normal.
+- Don't open the port in other programs (a serial monitor, the WLED installer) while the app needs it. Close the app (Quit) before flashing.
 
-### Почему не подключить компьютер к точке доступа WLED
+### Why not connect the computer to WLED's access point
 
-Приложение так умеет (`4.3.2.1` есть в `hosts` и проверяется, когда компьютер подключён к Wi‑Fi WLED-AP), но Wi‑Fi компьютера будет занят сетью WLED без интернета: пропадёт обычная сеть, а с ней и Copilot. Точка доступа WLED — только для настройки.
+The app can do this (`4.3.2.1` is in `hosts` and is tried when the computer is connected to the WLED-AP Wi-Fi), but the computer's Wi-Fi is then taken up by the WLED network, which has no internet: you lose your usual network, and Copilot with it. WLED's access point is for setup only.
 
-## Своя сборка WLED (необязательно)
+## Custom WLED build (optional)
 
-[`ESP8266/platformio_override.ini`](ESP8266/platformio_override.ini) — окружение `copilot_led` на основе `nodemcuv2` из WLED (ESP8266, 4 МБ). В нём заданы значения по умолчанию для этого кольца: GPIO 2, 12 светодиодов WS281x GRB, ограничитель тока 450 мА, mDNS `copilot-led`, имя устройства и точки доступа `Copilot-LED` (пароль `wled1234`), без audioreactive. После прошивки остаётся снять «Turn LEDs on after power up/reset» (для него нет флага сборки) и настроить Wi‑Fi под свой режим.
+[`ESP8266/platformio_override.ini`](ESP8266/platformio_override.ini) is a `copilot_led` environment based on WLED's `nodemcuv2` (ESP8266, 4 MB). It sets defaults for this ring: GPIO 2, 12 WS281x GRB LEDs, a 450 mA current limiter, mDNS `copilot-led`, `Copilot-LED` as the device and access point name (password `wled1234`), and no audioreactive. After flashing, you still need to uncheck "Turn LEDs on after power up/reset" (there's no build flag for it) and set up Wi-Fi for your mode.
 
-Нужны [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/index.html) (`pipx install platformio`) и Node.js ≥ 20 в `PATH`: `npm ci` и сборку веб‑интерфейса PlatformIO запускает сам. Из корня репозитория:
+You need [PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/index.html) (`pipx install platformio`) and Node.js ≥ 20 in `PATH`: PlatformIO runs `npm ci` and the web UI build by itself. From the repository root:
 
 ```bash
 git submodule update --init Device/WLED
 cp Device/ESP8266/platformio_override.ini Device/WLED/
 cd Device/WLED
-pio run -e copilot_led -t upload        # порт явно: --upload-port COM5
+pio run -e copilot_led -t upload        # explicit port: --upload-port COM5
 ```
 
-- Готовый файл: `Device/WLED/build_output/release/WLED_16.0.1_ESP8266.bin` — его можно прошить и через esptool.
-- Скопированный `platformio_override.ini` и результаты сборки (`.pio/`, `node_modules/`, `build_output/`, `wled00/html_*.h`) WLED игнорирует в своём `.gitignore` — подмодуль остаётся чистым.
-- Флаги задают только значения **по умолчанию** — они действуют на чистой плате. Если на плате уже стоял WLED со своими настройками, сотрите flash перед прошивкой:
+- The resulting file is `Device/WLED/build_output/release/WLED_16.0.1_ESP8266.bin`; you can also flash it with esptool.
+- WLED's own `.gitignore` ignores the copied `platformio_override.ini` and the build output (`.pio/`, `node_modules/`, `build_output/`, `wled00/html_*.h`), so the submodule stays clean.
+- The flags only set **defaults**: they take effect on a clean board. If the board already had WLED with its own settings, erase the flash before flashing:
 
   ```bash
   pio run -e copilot_led -t erase
   pio run -e copilot_led -t upload
   ```
 
-  Или сбросьте настройки: Config → Security & Updates → отметьте «Factory reset» → Save. Сообщение после сброса упоминает WLED-AP, но точка доступа будет называться Copilot-LED.
-- Свой Wi‑Fi можно вшить строками `CLIENT_SSID`/`CLIENT_PASS` (в файле закомментированы) — только в локальной копии, не коммитьте пароль.
-- Имя релиза осталось `ESP8266`, поэтому позже можно обновиться официальным `WLED_x.y.z_ESP8266.bin` через Config → Security & Updates → «Update WLED» (WLED сверяет имя релиза).
-- ESP‑01: замените в файле оба `env:nodemcuv2` на `env:esp01_1m_full` — получится `WLED_16.0.1_ESP01.bin` (flash занят на 99 %).
-- Проверено: обе сборки с WLED v16.0.1 компилируются (ESP8266: RAM 57 %, flash 88,5 %). На железе своя сборка не проверялась.
+  Or reset the settings: Config → Security & Updates → check "Factory reset" → Save. The message after the reset mentions WLED-AP, but the access point will be named Copilot-LED.
+- You can hard-code your own Wi-Fi network with the `CLIENT_SSID`/`CLIENT_PASS` lines (commented out in the file), but only in a local copy; don't commit the password.
+- The release name is still `ESP8266`, so later you can update with an official `WLED_x.y.z_ESP8266.bin` through Config → Security & Updates → "Update WLED" (WLED checks the release name).
+- ESP-01: in the file, replace both `env:nodemcuv2` with `env:esp01_1m_full` to get `WLED_16.0.1_ESP01.bin` (the flash is 99% full).
+- Verified: both builds compile with WLED v16.0.1 (ESP8266: RAM 57%, flash 88.5%). The custom build hasn't been tested on hardware.
 
-## Решение проблем
+## Troubleshooting
 
-| Симптом | Что проверить |
+| Symptom | What to check |
 |---|---|
-| Кольцо не горит | провод данных на **DIN** (DI), а не DOUT (DO); GPIO 2 = D4; общая земля; «Length» 12; включите цвет вручную на странице WLED |
-| Не те цвета (например, красный вместо зелёного) | «Color Order»: GRB, у некоторых колец RGB |
-| Мерцание, случайные цвета | конденсатор и резистор 330 Ом, короткий провод данных, общая земля; не помогло — 74AHCT125 |
-| Плата перезагружается на ярком свете | питание: ограничитель тока 450 мА, другой USB‑порт или блок питания |
-| install.wled.me не качает прошивку | файл из релиза на GitHub + esptool, см. [Прошивка WLED](#прошивка-wled) |
+| The ring doesn't light up | the data wire is on **DIN** (DI), not DOUT (DO); GPIO 2 = D4; common ground; "Length" 12; turn on a color by hand on the WLED page |
+| Wrong colors (for example, red instead of green) | "Color Order": GRB; some rings are RGB |
+| Flickering, random colors | the capacitor and the 330 Ω resistor, a short data wire, common ground; if that doesn't help, a 74AHCT125 |
+| The board reboots at high brightness | power: the 450 mA current limiter, another USB port, or a power supply |
+| install.wled.me doesn't download the firmware | the file from the GitHub release + esptool; see [Flashing WLED](#flashing-wled) |
 
-Приложение не находит плату:
+The app doesn't find the board:
 
-- По USB: в `copilot-led ports` нет порта — кабель без данных или нет драйвера CH340/CP210x; у порта нет имени чипа — укажите `serial_port`; порт занят монитором порта или вкладкой установщика — закройте их. Linux: группа `dialout` ([App/README.md](../App/README.md#первая-настройка)); в Ubuntu порт CH340 может сразу пропадать из‑за пакета `brltty` — `sudo apt remove brltty`.
-- По Wi‑Fi: откройте `http://copilot-led.local` или IP платы в браузере. Не открывается — впишите IP в `hosts`; проверьте, что сеть 2,4 ГГц и не гостевая (гостевые изолируют устройства).
-- Затем «Reconnect LED» в меню значка или `copilot-led status`; остальное — [App/README.md](../App/README.md#решение-проблем).
+- Over USB: if `copilot-led ports` shows no port, the cable is charge-only or the CH340/CP210x driver is missing; if the port has no chip name, set `serial_port`; if a serial monitor or the installer tab holds the port, close them. Linux: the `dialout` group ([App/README.md](../App/README.md#first-setup)); on Ubuntu, the CH340 port may disappear right away because of the `brltty` package: `sudo apt remove brltty`.
+- Over Wi-Fi: open `http://copilot-led.local` or the board's IP in a browser. If only the IP opens, add the IP to `hosts`; if the IP doesn't open either, check that the network is 2.4 GHz and not a guest network (guest networks isolate devices).
+- Then use "Reconnect LED" in the tray icon's menu or `copilot-led status`; for everything else, see [App/README.md](../App/README.md#troubleshooting).
