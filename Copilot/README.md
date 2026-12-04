@@ -4,6 +4,10 @@
 
 The `copilot-led` plugin adds hooks to GitHub Copilot CLI (and to the GitHub Copilot app). The hooks forward Copilot events to the [Copilot Status LED app](../App/README.md) at `http://127.0.0.1:8787/hook/<event>`. The plugin adds nothing but these hooks.
 
+![The ring's four states: a blue comet while Copilot works, orange breathing while it waits for you, red blinking after an error, solid green when the turn is done](../docs/ring-states.gif)
+
+*Drawn by [docs/render_ring.py](../docs/render_ring.py) with the firmware's own effect code; not a photo of the device.*
+
 | File | Purpose |
 |---|---|
 | `plugin.json` | manifest (Agent Plugins 1.0): name `copilot-led`, version 0.1.0 |

@@ -6,5 +6,6 @@
   "author": { "name": "alekseigolikov" },
   "homepage": "https://github.com/alekseigolikov/copilot_led",
   "repository": "https://github.com/alekseigolikov/copilot_led",
+  "license": "GPL-3.0-only",
   "keywords": ["hooks", "status", "led", "wled", "notification"]
 }

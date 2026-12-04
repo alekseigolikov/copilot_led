@@ -4,6 +4,10 @@
 
 A physical status light for GitHub Copilot: a ring of 12 WS2812B LEDs shows whether Copilot is working, waiting for you, done, or stopped with an error. You don't have to watch the terminal while the agent works.
 
+![The ring's four states: a blue comet while Copilot works, orange breathing while it waits for you, red blinking after an error, solid green when the turn is done](docs/ring-states.gif)
+
+*Drawn by [docs/render_ring.py](docs/render_ring.py) with the firmware's own effect code; not a photo of the device.*
+
 An unofficial project, not affiliated with GitHub.
 
 ## How it works
