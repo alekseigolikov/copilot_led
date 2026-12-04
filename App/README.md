@@ -113,7 +113,7 @@ The `config.json` file:
 
 | Key | Default | Description |
 |---|---|---|
-| `port` | `8787` | Port of the local server for hooks. The plugin's hooks have 8787 hard-coded: if you change the port, update every URL in `Copilot/com.github.copilot/hooks/hooks.json`. |
+| `port` | `8787` | Port of the local server for hooks. The plugin's hooks have 8787 hard-coded: if you change the port, replace `8787` in every hook in `Copilot/com.github.copilot/hooks/hooks.json`, both in the URLs and in the PowerShell port check (`ConnectAsync('127.0.0.1',8787)`). |
 | `transport` | `"auto"` | `auto` — the first one found: a USB HID board (Digispark, Beetle), WLED over USB, WLED over Wi-Fi; `hid` — only a USB HID board ([below](#usb-hid-digispark-beetle)); `serial` — only WLED over USB; `http` — only WLED over Wi-Fi. |
 | `serial_port` | `""` | USB port (`COM5`, `/dev/ttyUSB0`, `/dev/cu.usbserial-1410`); empty means auto-detect. |
 | `hosts` | `["copilot-led.local", "4.3.2.1"]` | WLED addresses (name or IP), tried in order. `4.3.2.x` addresses (WLED's access point) are tried only when the computer is connected to the WLED-AP Wi-Fi. |
@@ -150,7 +150,7 @@ Example (only the changed keys are listed):
 Which Copilot events lead to which state: see [Copilot/README.md](../Copilot/README.md#events-and-states).
 
 - **Several sessions** (several Copilot terminals or windows) are tracked separately; the indicator shows the most urgent one: **attention > error > working > done > idle**. For example, if one session is working and another is waiting for permission, the ring glows orange.
-- **Auto-reset** (counted from the session's last event, see `ttl_minutes`): done goes off after 20 min, error after 30, working after 60 (in case Copilot exited without reporting it), attention after 12 h; a session that has been silent for 12 h is forgotten.
+- **Auto-reset** (counted from the session's last event, and for an error flagged `recoverable` from when it turned red; see `ttl_minutes`): done goes off after 20 min, error after 30, working after 60 (in case Copilot exited without reporting it), attention after 12 h; a session that has been silent for 12 h is forgotten.
 - **Session end**: a normal end shows green until the TTL runs out; an end with an error or a timeout shows red; if the user exits or the session is aborted, it is removed right away.
 - **An error flagged `recoverable`** turns red only if no other events come from the main agent within 30 s (otherwise Copilot retried the request itself and carried on).
 - **Subagents** belong to the main agent's session: it stays blue while at least one of them is working, and their errors don't turn it red. **Orange** stays on while at least one agent is waiting, see [Copilot/README.md](../Copilot/README.md#events-and-states).

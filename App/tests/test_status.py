@@ -255,6 +255,18 @@ def test_recoverable_error_turns_red_only_if_nothing_follows(tracker, clock):
     assert tracker.snapshot()["sessions"][0]["detail"] == "Model error"
 
 
+def test_short_error_ttl_still_shows_a_delayed_error(clock):
+    tracker = Tracker(ttl_minutes={"error": 0.25}, clock=clock)
+    send(tracker, clock, "userPromptSubmitted")
+    send(tracker, clock, "errorOccurred", recoverable=True, error={"message": "bad request"})
+    clock.now += ERROR_GRACE_SECONDS
+    tracker.expire()
+    assert tracker.overall() == "error"
+    clock.now += 16
+    tracker.expire()
+    assert tracker.overall() == "idle"
+
+
 def test_repeated_recoverable_errors_do_not_extend_grace(tracker, clock):
     send(tracker, clock, "userPromptSubmitted")
     send(tracker, clock, "errorOccurred", at=1, recoverable=True, error={"message": "retry 1"})

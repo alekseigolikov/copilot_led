@@ -62,6 +62,15 @@ def test_invalid_chunk_size_is_rejected_at_once(app):
     assert app["hooks"] == []
 
 
+def test_chunk_sizes_may_be_zero_padded(app):
+    body = b'{"sessionId": "s3"}'
+    with socket.create_connection(("127.0.0.1", app["port"]), timeout=5) as sock:
+        sock.sendall(b"POST /hook/sessionStart HTTP/1.1\r\nHost: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n"
+                     + b"%010x\r\n" % len(body) + body + b"\r\n0000000000\r\n\r\n")
+        assert sock.recv(1024).startswith(b"HTTP/1.1 200 ")
+    assert app["hooks"] == [("sessionStart", {"sessionId": "s3"})]
+
+
 def test_many_tiny_chunks_take_little_memory(app):
     payload = {"sessionId": "s3", "pad": "x" * 40_000}
     text = json.dumps(payload).encode()
@@ -124,8 +133,9 @@ def test_connections_over_the_limit_are_closed_at_once(monkeypatch, wait_for):
         hook_server.stop()
 
 
-def test_bad_json_still_returns_200(app):
-    status, _ = request(app["port"], "POST", "/hook/agentStop", b"{nope")
+@pytest.mark.parametrize("body", [b"{nope", b"[" * 100_000])  # the second one is too deep for the parser
+def test_bad_json_still_returns_200(app, body):
+    status, _ = request(app["port"], "POST", "/hook/agentStop", body)
     assert status == 200
     assert app["hooks"] == []
 

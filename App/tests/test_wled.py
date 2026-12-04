@@ -4,7 +4,9 @@ import os
 import select
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 
@@ -275,6 +277,39 @@ def test_reconnecting_turns_the_old_device_off(http_wled):
     assert http_wled.states == [{"on": True}, OFF] and not worker.status["connected"]
 
 
+def test_busy_wled_gets_the_state_again():
+    class BusyPort:
+        def __init__(self):
+            self.reply, self.written = b"", []
+
+        def reset_input_buffer(self):
+            self.reply = b""
+
+        def write(self, data):
+            self.written.append(data)
+            if len(self.written) <= 2:  # busy twice, then takes the state
+                self.reply = b'{"error":9}'
+
+        def flush(self):
+            pass
+
+        def read(self, size):
+            time.sleep(0.01)
+            reply, self.reply = self.reply, b""
+            return reply
+
+        def close(self):
+            pass
+
+    transport = SerialTransport("COM3")
+    transport._serial = port = BusyPort()
+    worker = DeviceWorker(lambda: {"on": True}, {"transport": "serial"})
+    worker._attach(transport)
+    for _ in range(3):
+        worker._step()
+    assert port.written == [b'{"on":true}\n'] * 3 and worker.status["connected"]
+
+
 @pytest.mark.parametrize("state, report", [
     ("working", [1, 4, 0, 80, 255, 120, 160, 0]),  # spinner
     ("attention", [1, 3, 255, 100, 0, 120, 200, 0]),  # breathe
@@ -339,20 +374,23 @@ def test_hid_permission_error_explains_the_udev_rule(fake_hid, monkeypatch, wait
 INSTALL_HIDAPI = "pipx inject copilot-led hidapi, or pip install hidapi"
 
 
-@pytest.mark.parametrize("mode, style, platform, error, hint", [
+@pytest.mark.parametrize("mode, style, platform, hosts, error, hint", [
     # only another V-USB device is plugged in
-    ("hid", "hidapi", "linux", "no USB HID board (Digispark or Beetle) found", ""),
-    ("hid", "hidapi", "win32", "no USB HID board (Digispark or Beetle) found", HID_DRIVER_HINT),
-    ("hid", None, "linux", f"USB HID needs the hidapi package: {INSTALL_HIDAPI}", f"install hidapi: {INSTALL_HIDAPI}"),
-    ("auto", None, "linux", "no LED device found", ""),  # WLED users don't need hidapi
+    ("hid", "hidapi", "linux", [], "no USB HID board (Digispark or Beetle) found", ""),
+    ("hid", "hidapi", "win32", [], "no USB HID board (Digispark or Beetle) found", HID_DRIVER_HINT),
+    ("hid", None, "linux", [], f"USB HID needs the hidapi package: {INSTALL_HIDAPI}",
+     f"install hidapi: {INSTALL_HIDAPI}"),
+    ("auto", None, "linux", [], "no LED device found", ""),  # WLED users don't need hidapi
+    ("auto", "hidapi", "win32", [], "no LED device found", HID_DRIVER_HINT),
+    ("auto", "hidapi", "win32", ["127.0.0.1:9"], "127.0.0.1:9: ", ""),  # a WLED user's ring is off
 ])
-def test_without_a_hid_board(fake_hid, monkeypatch, wait_for, mode, style, platform, error, hint):
-    monkeypatch.setattr(sys, "platform", platform)
+def test_without_a_hid_board(fake_hid, monkeypatch, wait_for, mode, style, platform, hosts, error, hint):
+    monkeypatch.setattr(wled, "sys", SimpleNamespace(platform=platform))  # not sys itself: ssl would load Windows certs
     fake_hid(style)
-    worker = DeviceWorker(lambda: OFF, {"transport": mode, "hosts": []}, list_ports_fn=lambda: [])
+    worker = DeviceWorker(lambda: OFF, {"transport": mode, "hosts": hosts}, list_ports_fn=lambda: [])
     worker.start()
     try:
-        assert wait_for(lambda: (worker.status["error"], worker.status["hint"]) == (error, hint))
+        assert wait_for(lambda: worker.status["error"].startswith(error) and worker.status["hint"] == hint)
         assert not worker.status["connected"]
     finally:
         worker.stop()

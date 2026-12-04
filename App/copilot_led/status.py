@@ -487,9 +487,11 @@ class Tracker:
                     session.pending_error = None
                     self._refresh(session, now)
                 quiet = now - session.seen
+                # A state shows for its TTL at least: an error that has just turned red counts from now.
+                shown = now - max(session.seen, session.changed)
                 if quiet > session_ttl:
                     del self._sessions[sid]
-                elif session.state != "idle" and quiet > self._ttl.get(session.state, session_ttl):
+                elif session.state != "idle" and shown > self._ttl.get(session.state, session_ttl):
                     if session.ended:
                         del self._sessions[sid]
                     else:

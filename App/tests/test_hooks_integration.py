@@ -4,6 +4,8 @@ import re
 import shutil
 import socket
 import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -70,9 +72,40 @@ def test_hook_posts_only_the_fields_the_app_uses(app, shell, event, entry):
 
 
 @pytest.mark.parametrize("shell", SHELLS)
-def test_hook_is_silent_when_the_app_is_not_running(shell):
+def test_hook_is_silent_when_the_app_is_not_running(shell, tmp_path, monkeypatch):
+    # The user's errexit must not turn the failed post into a denied tool call.
+    (tmp_path / "env.sh").write_text("set -eo pipefail\n")
+    monkeypatch.setenv("BASH_ENV", str(tmp_path / "env.sh"))
     event, entry = next(item for item in hook_entries() if item[0] == "preToolUse")
     with socket.socket() as closed:  # bound but not listening: connections are refused
         closed.bind(("127.0.0.1", 0))
         result = run_hook(shell, entry, {"sessionId": "s1", "toolName": "ask_user"}, closed.getsockname()[1])
     assert (result.returncode, result.stdout) == (0, b"")
+
+
+@pytest.mark.parametrize("shell", SHELLS)
+def test_hook_does_not_follow_redirects(app, shell):
+    # Another program on the app's port must not get the payload sent on elsewhere.
+    port, received = app
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802 - stdlib naming
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.send_response(307)
+            self.send_header("Location", f"http://127.0.0.1:{port}{self.path}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        event, entry = next(item for item in hook_entries() if item[0] == "preToolUse")
+        result = run_hook(shell, entry, {"sessionId": "s1", "toolName": "ask_user"}, server.server_address[1])
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert (result.returncode, result.stdout) == (0, b"")
+    assert received == []

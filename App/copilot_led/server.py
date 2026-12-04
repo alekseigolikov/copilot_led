@@ -159,8 +159,9 @@ class _Handler(BaseHTTPRequestHandler):
                 if not size_line:
                     raise _BodyError("truncated chunked body")
                 # int(..., 16) would also take "-1", "0x10" or "1_0"; a negative size reads until EOF.
+                # Any number of digits (zero padding is allowed): a huge size fails the MAX_BODY check.
                 size_text = size_line.split(b";")[0].strip()
-                if not re.fullmatch(rb"[0-9A-Fa-f]{1,8}", size_text):
+                if not re.fullmatch(rb"[0-9A-Fa-f]+", size_text):
                     raise _BodyError("invalid chunk size")
                 size = int(size_text, 16)
                 if size == 0:
@@ -195,7 +196,7 @@ class _Handler(BaseHTTPRequestHandler):
             return True, {}
         try:
             return True, json.loads(body.decode("utf-8-sig"))
-        except (UnicodeDecodeError, ValueError) as e:
+        except (UnicodeDecodeError, ValueError, RecursionError) as e:  # RecursionError: nested too deeply
             log.debug("Invalid JSON body: %s", e)
             return False, None
 

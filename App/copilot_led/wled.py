@@ -59,6 +59,10 @@ class NotWledError(DeviceError):
     """The serial port opened, but nothing answered like WLED."""
 
 
+class DeviceBusy(DeviceError):
+    """The device didn't take the state this time; send it again soon."""
+
+
 def _compact(state: dict) -> bytes:
     return json.dumps(state, separators=(",", ":")).encode("ascii")
 
@@ -217,7 +221,7 @@ class SerialTransport:
             if b'{"error"' not in reply:
                 return
             time.sleep(0.1)
-        log.warning("WLED on %s reported a busy JSON buffer; will resend later", self.port)
+        raise DeviceBusy(f"WLED on {self.port} reported a busy JSON buffer")
 
     def ping(self) -> None:
         if self._probe(1.5) is None:
@@ -525,6 +529,9 @@ class DeviceWorker(threading.Thread):
             if periodic:
                 self._transport.ping()
             self._transport.send(target)
+        except DeviceBusy as e:
+            log.debug("%s; sending again", e)
+            return
         except DeviceError as e:
             log.warning("Lost the LED device: %s", e)
             self._disconnect(str(e), e.hint)
@@ -536,10 +543,12 @@ class DeviceWorker(threading.Thread):
         mode = self.settings.get("transport", "auto")
         errors: list[str] = []
         hints: list[str] = []
+        no_hid_board = False
         if mode in ("auto", "hid"):
             # Checked first: cheap, and the board is identified by its USB strings without probing.
             try:
                 devices = self._list_hid()
+                no_hid_board = not devices
             except DeviceError as e:
                 devices = []
                 if mode == "hid":
@@ -551,8 +560,6 @@ class DeviceWorker(threading.Thread):
                 self._hid_skipped = str(e)
             if mode == "hid" and not devices and not errors:
                 errors.append("no USB HID board (Digispark or Beetle) found")
-                if sys.platform == "win32":
-                    hints.append(HID_DRIVER_HINT)
             for device in devices:
                 transport = HidTransport(device["path"])
                 try:
@@ -603,6 +610,10 @@ class DeviceWorker(threading.Thread):
                     continue
                 self._attach(transport)
                 return
+        # Digistump's Windows driver hides the board from hidapi. In auto mode only worth a hint when there
+        # was nothing else to try.
+        if no_hid_board and sys.platform == "win32" and (mode == "hid" or not errors):
+            hints.append(HID_DRIVER_HINT)
         error = "; ".join(errors[-3:]) or "no LED device found"
         if self.status["error"] != error:
             log.info("LED device not found: %s", error)
